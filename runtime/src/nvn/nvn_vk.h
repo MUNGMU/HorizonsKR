@@ -277,6 +277,7 @@ bool pipelined();  // NX_PIPELINED: fences not waited for, write-backs copied be
 // The extensions and memory types that the Android path depends on, logged once (nvn_caps.cpp).
 void log_device_caps(VkPhysicalDevice physical, const std::vector<VkExtensionProperties>& extensions);
 uint32_t upload_memory_type(uint32_t bits);  // the upload ring's memory type (nvn_caps.cpp)
+bool upload_in_rows();  // untile into the upload ring a row at a time (nvn_caps.cpp)
 bool native_r11g11b10();  // NVN 0x3f as B10G11R11_UFLOAT (nvn_caps.cpp; Android)
 bool ubwc_flags();  // MUTABLE_FORMAT only with a format list (nvn_caps.cpp; not on Apple)
 void frame_init(VkCommandPool pool, uint32_t family, VkBuffer ring, uint8_t* ring_ptr, uint64_t ring_size);
