@@ -908,7 +908,9 @@ static Upload spill(uint64_t size, uint64_t align) {
 Upload upload_locked(uint64_t size, uint64_t align) {
     // The parallel replay's workers allocate here too (docs/PARALLEL_REPLAY.md); a full ring is only waited for by the
     // replay thread: a worker gets scratch memory (its chunk is replayed again by the replay thread).
-    std::lock_guard lk(g_upload_lock);
+    // Without them the GPU lock, which every caller holds, is enough: this one would wait for the last copy to land.
+    std::unique_lock lk(g_upload_lock, std::defer_lock);
+    if (parallel_replay_on()) lk.lock();
     uint64_t at = (g_head + align - 1) & ~(align - 1);
     if (at % g_ring_size + size > g_ring_size) at += g_ring_size - at % g_ring_size;  // never split: the next lap
     if (at + size > g_tail + g_ring_size && worker_bail("upload ring full")) {
