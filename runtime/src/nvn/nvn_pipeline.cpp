@@ -55,10 +55,10 @@ VkFormat view_format(const GpuImage& img, uint32_t nvn) {
     if (!nvn_sizes && vk_block_bytes(f) && vk_block_bytes(img.format))
         bytes = vk_block_bytes(f), ibytes = vk_block_bytes(img.format);
     bool ok = f != VK_FORMAT_UNDEFINED && format_aspect(nvn) == 0 && bw == iw && bh == ih && bytes == ibytes;
-    if (ok && f != img.format && !img.mutable_format) {  // ubwc_flags: an image made without MUTABLE_FORMAT
+    if (ok && f != img.format && (!img.mutable_format || (img.other_view && f != img.other_view))) {  // ubwc_flags
         static std::set<std::pair<uint32_t, uint32_t>> not_mutable;
         if (not_mutable.insert({img.nvn_format, nvn}).second)
-            log("nvn/vk: texture format %#x viewed as %#x, but the image is not mutable: its own format", img.nvn_format,
+            log("nvn/vk: texture format %#x viewed as %#x, but the image is not made for it: its own format", img.nvn_format,
                 nvn);
         return img.format;
     }
@@ -441,12 +441,22 @@ bool ufloat_raw() {
 
 }  // namespace
 
-bool descriptor_layout_counts(VkDescriptorSetLayout layout, uint32_t (&out)[16]) {
+const std::array<uint32_t, 16>* descriptor_layout_counts(VkDescriptorSetLayout layout) {
+    // Asked for every set made: each thread's last answers in front of the lock (layouts are never destroyed).
+    struct Known {
+        VkDescriptorSetLayout layout = VK_NULL_HANDLE;
+        const std::array<uint32_t, 16>* counts = nullptr;
+    };
+    static PerThread<Known[256]> known_pt;
+    uint64_t h = 0;
+    std::memcpy(&h, &layout, sizeof layout);
+    Known& k = (*known_pt)[(h ^ h >> 6 ^ h >> 14) & 255];
+    if (k.counts && k.layout == layout) return k.counts;
     std::lock_guard lk(cache_mutex());
     auto it = layout_counts().find(layout);
-    if (it == layout_counts().end()) return false;
-    std::copy(it->second.begin(), it->second.end(), out);
-    return true;
+    if (it == layout_counts().end()) return nullptr;
+    k = {layout, &it->second};
+    return k.counts;
 }
 
 // ---- layouts ----------------------------------------------------------------------------------------------------------
@@ -1648,6 +1658,9 @@ void apply_texel_writes(VkCommandBuffer cb, Texture& t, GpuImage& img) {
                               w.level, layer, is3d ? 1 : std::min(w.d, img.layers - layer)};
         r.imageOffset = {int32_t(w.x), int32_t(w.y), is3d ? int32_t(w.z) : 0};
         r.imageExtent = {w.w, w.h, is3d ? w.d : 1};
+        VkMemoryBarrier mb{VK_STRUCTURE_TYPE_MEMORY_BARRIER};  // over what an earlier write left there
+        mb.srcAccessMask = mb.dstAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+        p_vkCmdPipelineBarrier(cb, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 1, &mb, 0, nullptr, 0, nullptr);
         p_vkCmdCopyBufferToImage(cb, u.buffer, img.image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &r);
     }
     if (back != VK_IMAGE_LAYOUT_UNDEFINED) transition(cb, img, back);

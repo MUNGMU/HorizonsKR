@@ -60,6 +60,8 @@ struct Slot {
     VkCommandPool pool = VK_NULL_HANDLE;  // its own (the parts reset together), unless NX_CB_RESET=1
     bool pool_used = false;               // parts were begun since the pool's last reset
     VkCommandBuffer cbs[kMaxParts] = {};  // the parts, queued in order
+    VkCommandBuffer early[kMaxParts] = {};  // what runs right before each (part_early)
+    bool early_open = false;                // the current part has one
     VkFence fences[kMaxParts] = {};
     uint32_t part = 0;                    // the part being recorded
     uint64_t queued = 0;                  // bit k: part k was queued (its fence will signal)
@@ -111,7 +113,6 @@ std::atomic<uint64_t> g_submitted{0}, g_completed{0};
 std::atomic<uint64_t> g_barrier{0};  // NX_ASYNC_GPU: the last submit with write-backs, retired before the next replay
 FrameTimes g_times;
 uint32_t g_max_replays = 2;                       // pipelined: submits in flight
-uint64_t g_plan_serial = 0;  // frame_plan_split's count: a list's dispatch total is counted once per plan
 uint32_t g_plan_dispatches = 0, g_seen_dispatches = 0;  // pipelined: the submit's DispatchCompute commands, replayed
 // Pipelined, per log period: submits, split ones, write-backs after the first part's fence / after the whole submit,
 // waits for the oldest submit (two in flight), and how far into the replay the split came.
@@ -358,11 +359,34 @@ void late_prepare(const uint8_t* p, uint64_t size) {
         }
 }
 
+// The commands run right before the part being recorded, for copies out of earlier submits' results: those are done
+// when this submit starts, so they need not end the render pass that is open where they are asked for.
+VkCommandBuffer part_early(VkCommandBuffer cb) {
+    Slot* s = g_current;
+    if (!s || !s->ok) return cb;
+    VkCommandBuffer early = s->early[s->part];
+    if (s->early_open) return early;
+    if (!g_slot_pools) p_vkResetCommandBuffer(early, 0);
+    VkCommandBufferBeginInfo bi{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
+    bi.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
+    if (p_vkBeginCommandBuffer(early, &bi) != VK_SUCCESS) return cb;
+    VkMemoryBarrier mb{VK_STRUCTURE_TYPE_MEMORY_BARRIER};  // the earlier submits' compute writes, before the copies read them
+    mb.srcAccessMask = VK_ACCESS_MEMORY_WRITE_BIT;
+    mb.dstAccessMask = VK_ACCESS_TRANSFER_READ_BIT;
+    p_vkCmdPipelineBarrier(early, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 1, &mb, 0, nullptr,
+                           0, nullptr);
+    s->early_open = true;
+    return early;
+}
+bool late_copies_early() { return part_early(VK_NULL_HANDLE) != VK_NULL_HANDLE; }
+
 // The late write-backs' bytes within [p, p + size), copied on the GPU from their submits' results into `to` (whose
 // byte 0 is p's), oldest first: the queue orders them after those submits, so nothing waits. Outside a render pass.
 bool late_copy(VkCommandBuffer cb, const uint8_t* p, uint64_t size, VkBuffer to, uint64_t to_offset) {
     if (!g_late_lo || p >= g_late_hi || p + size <= g_late_lo) return false;
     bool any = false;
+    if (late_pending(p, size)) cb = part_early(cb);
+    const bool early = g_current && g_current->early_open && cb == g_current->early[g_current->part];
     for (const LateRange& r : g_late) {
         if (r.serial <= g_completed || !late_in_ring(r)) continue;  // already in guest memory
         const uint8_t* lo = std::max(r.p, p);
@@ -392,7 +416,12 @@ bool late_copy(VkCommandBuffer cb, const uint8_t* p, uint64_t size, VkBuffer to,
             }
             if (runs.empty()) continue;
         }
-        if (!any) {  // the earlier submits' compute writes, before the copies read them
+        if (any) {  // two submits' results for the same bytes: the newer copy after the older
+            VkMemoryBarrier mb{VK_STRUCTURE_TYPE_MEMORY_BARRIER};
+            mb.srcAccessMask = mb.dstAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+            p_vkCmdPipelineBarrier(cb, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 1, &mb, 0,
+                                   nullptr, 0, nullptr);
+        } else if (!early) {  // the earlier submits' compute writes, before the copies read them
             VkMemoryBarrier mb{VK_STRUCTURE_TYPE_MEMORY_BARRIER};
             mb.srcAccessMask = VK_ACCESS_MEMORY_WRITE_BIT;
             mb.dstAccessMask = VK_ACCESS_TRANSFER_READ_BIT;
@@ -402,8 +431,8 @@ bool late_copy(VkCommandBuffer cb, const uint8_t* p, uint64_t size, VkBuffer to,
         p_vkCmdCopyBuffer(cb, g_ring, to, uint32_t(runs.size()), runs.data());
         any = true;
     }
-    if (any) {
-        g_late_copies++;
+    if (any) g_late_copies++;
+    if (any && !early) {
         VkMemoryBarrier mb{VK_STRUCTURE_TYPE_MEMORY_BARRIER};
         mb.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
         mb.dstAccessMask = VK_ACCESS_MEMORY_READ_BIT | VK_ACCESS_MEMORY_WRITE_BIT;
@@ -442,7 +471,9 @@ bool begin_part(VkCommandBuffer cb) {
 
 // Ends `cb` and queues it (Metal encoding happens inside vkQueueSubmit: MoltenVK's synchronous submits). False:
 // nothing was queued, `fence` will not signal.
-bool submit_part(VkCommandBuffer cb, VkFence fence, VkSemaphore wait, VkSemaphore signal) {
+bool submit_part(Slot& s, VkSemaphore wait, VkSemaphore signal) {
+    const VkCommandBuffer cb = s.cbs[s.part];
+    const VkFence fence = s.fences[s.part];
     uint64_t t0 = plat::monotonic_ns();
     gpu_checkpoint(cb, "a submit's end or its part's");
     // The host reads compute results after the fence.
@@ -454,8 +485,18 @@ bool submit_part(VkCommandBuffer cb, VkFence fence, VkSemaphore wait, VkSemaphor
     p_vkEndCommandBuffer(cb);
     VkPipelineStageFlags stage = VK_PIPELINE_STAGE_ALL_COMMANDS_BIT;
     VkSubmitInfo si{VK_STRUCTURE_TYPE_SUBMIT_INFO};
-    si.commandBufferCount = 1;
-    si.pCommandBuffers = &cb;
+    const VkCommandBuffer both[2] = {s.early[s.part], cb};
+    si.commandBufferCount = s.early_open ? 2 : 1;
+    si.pCommandBuffers = s.early_open ? both : &cb;
+    if (s.early_open) {  // its copies, before anything in the part reads them
+        VkMemoryBarrier copied{VK_STRUCTURE_TYPE_MEMORY_BARRIER};
+        copied.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+        copied.dstAccessMask = VK_ACCESS_MEMORY_READ_BIT | VK_ACCESS_MEMORY_WRITE_BIT;
+        p_vkCmdPipelineBarrier(s.early[s.part], VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, 0, 1, &copied,
+                               0, nullptr, 0, nullptr);
+        p_vkEndCommandBuffer(s.early[s.part]);
+        s.early_open = false;
+    }
     if (wait) {
         si.waitSemaphoreCount = 1;
         si.pWaitSemaphores = &wait;
@@ -480,27 +521,6 @@ bool submit_part(VkCommandBuffer cb, VkFence fence, VkSemaphore wait, VkSemaphor
     return r == VK_SUCCESS;
 }
 
-// As replay_list walks it. A list's own commands are scanned once (a recorded list does not change).
-uint32_t count_dispatches(const CmdList& list, int depth) {
-    auto& l = const_cast<CmdList&>(list);
-    if (l.scanned_size != l.cmds.size()) {
-        l.own_dispatches = 0, l.calls.clear();
-        for (const Cmd& c : l.cmds) {
-            if (c.op == Cmd::DispatchCompute) l.own_dispatches++;
-            if (c.op == Cmd::CallList) l.calls.push_back(c.a[0]);
-        }
-        l.scanned_size = l.cmds.size();
-    }
-    // Once per plan: the game calls the same lists from many places, and walking every call path is costly.
-    if (l.counted_plan == g_plan_serial) return l.counted_total;
-    uint32_t n = l.own_dispatches;
-    if (depth < 8)
-        for (uint64_t h : l.calls)
-            if (auto called = submit_command_list(h)) n += count_dispatches(*called, depth + 1);
-    l.counted_plan = g_plan_serial, l.counted_total = n;
-    return n;
-}
-
 int env_int(const char* name) {
     const char* e = std::getenv(name);
     return e ? std::atoi(e) : 0;
@@ -511,7 +531,7 @@ int env_int(const char* name) {
 VkCommandBuffer next_part(Slot& s) {
     pass_end_only(s.cbs[s.part], 0);
     gpu_busy_part_end(uint32_t(&s - g_slots), s.part, s.cbs[s.part]);
-    if (s.ok && submit_part(s.cbs[s.part], s.fences[s.part], VK_NULL_HANDLE, VK_NULL_HANDLE)) s.queued |= 1ull << s.part;
+    if (s.ok && submit_part(s, VK_NULL_HANDLE, VK_NULL_HANDLE)) s.queued |= 1ull << s.part;
     s.part++;
     s.ok = begin_part(s.cbs[s.part]);
     if (s.ok) gpu_busy_part_begin(uint32_t(&s - g_slots), s.part, s.cbs[s.part]);
@@ -564,6 +584,7 @@ void frame_init(VkCommandPool pool, uint32_t family, VkBuffer ring, uint8_t* rin
         cai.level = VK_COMMAND_BUFFER_LEVEL_PRIMARY;
         cai.commandBufferCount = kMaxParts;
         p_vkAllocateCommandBuffers(d, &cai, g_slots[k].cbs);
+        p_vkAllocateCommandBuffers(d, &cai, g_slots[k].early);
         VkFenceCreateInfo fci{VK_STRUCTURE_TYPE_FENCE_CREATE_INFO};
         for (VkFence& f : g_slots[k].fences) p_vkCreateFence(d, &fci, nullptr, &f);
         VkSemaphoreCreateInfo sci{VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO};
@@ -605,7 +626,7 @@ VkCommandBuffer frame_begin(bool replay) {
     g_next = (g_next + 1) % g_slot_count;
     g_begin = g_head;
     spills_trim();
-    s.replay = replay, s.part = s.queued = s.waited = 0, s.split_part = -1, s.ok = true;
+    s.replay = replay, s.part = s.queued = s.waited = 0, s.split_part = -1, s.ok = true, s.early_open = false;
     s.begin_ns = plat::monotonic_ns();
     g_plan_dispatches = g_seen_dispatches = 0;
     g_chunking = false;
@@ -628,9 +649,8 @@ size_t frame_plan_split(const std::vector<std::shared_ptr<CmdList>>& lists) {
     // NX_COMPUTE_SEPARATE's write-backs are not counted by written_bind_count(): such a submit is waited for whole.
     if (!pipelined() || off || !g_current || replay::written_separate()) return SIZE_MAX;
     size_t last = SIZE_MAX;
-    g_plan_serial++;
     for (size_t k = 0; k < lists.size(); k++)
-        if (uint32_t n = count_dispatches(*lists[k], 0)) g_plan_dispatches += n, last = k;
+        if (uint32_t n = resolve_calls(*lists[k], 0)) g_plan_dispatches += n, last = k;
     return last;
 }
 
@@ -744,7 +764,7 @@ void frame_submit(VkSemaphore wait, VkSemaphore signal, std::vector<WriteBack> w
         if (s.split_part >= 0) g_stats.replay_ns += plat::monotonic_ns() - s.begin_ns;
     }
     if (s.ok) gpu_busy_part_end(uint32_t(&s - g_slots), s.part, s.cbs[s.part]);
-    const bool has_last = s.ok && submit_part(s.cbs[s.part], s.fences[s.part], wait, signal);
+    const bool has_last = s.ok && submit_part(s, wait, signal);
     if (has_last) s.queued |= 1ull << s.part;
     if (!s.queued) return;  // nothing ran: no results to copy back, the slot stays free
     s.serial = ++g_submitted;
@@ -940,8 +960,9 @@ VkDescriptorSet frame_descriptor_set(VkDescriptorSetLayout layout) {
     if (!g_current) return VK_NULL_HANDLE;
     Slot& s = *g_current;
     {
-        uint32_t c[16] = {};
-        descriptor_layout_counts(layout, c);
+        static const std::array<uint32_t, 16> none{};
+        const auto* counts = descriptor_layout_counts(layout);
+        const auto& c = counts ? *counts : none;
         s.sets_used++;
         g_peak_sets = std::max(g_peak_sets, s.sets_used);
         for (int t = 0; t < 16; t++) s.descs_used[t] += c[t], g_peak_descs[t] = std::max(g_peak_descs[t], s.descs_used[t]);

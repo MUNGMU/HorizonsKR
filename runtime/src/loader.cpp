@@ -8,6 +8,7 @@
 #include <cstdlib>
 #include <cstdio>
 #include <cstring>
+#include <filesystem>
 #include <fstream>
 #include <mutex>
 #include <thread>
@@ -17,7 +18,9 @@
 
 #include <nx/runtime.h>
 
+#include "kernel.h"
 #include "platform.h"
+#include "sincosf.h"
 
 namespace nx {
 
@@ -200,12 +203,30 @@ void hle_memcmp(CPU& c) {
 }
 void hle_strlen(CPU& c) { c.x[0] = std::strlen(reinterpret_cast<const char*>(c.x[0])); }
 
+#if defined(__FMA__) || defined(__aarch64__)  // without the instruction std::fma is not exact everywhere
+#define NX_HOST_SINCOSF 1
+template <int kQuarter>
+void hle_sincosf(CPU& c) {
+    if (const float x = c.v[0].f32[0]; sincosf::covers(x)) [[likely]] {
+        c.v[0] = {};
+        c.v[0].f32[0] = sincosf::compute(x, kQuarter);
+        return;
+    }
+    static const uint64_t sdk = find_symbol(kQuarter ? "cosf" : "sinf");
+    call(c, sdk);
+}
+#endif
+
 struct LibcFn {
     const char* name;
     HleFn fn;
 };
 constexpr LibcFn kLibc[] = {{"memcpy", hle_memmove}, {"memmove", hle_memmove}, {"memset", hle_memset},
-                            {"memcmp", hle_memcmp},  {"strlen", hle_strlen}};
+                            {"memcmp", hle_memcmp},  {"strlen", hle_strlen},
+#if NX_HOST_SINCOSF
+                            {"sinf", hle_sincosf<0>}, {"cosf", hle_sincosf<1>},
+#endif
+};
 
 bool libc_on() {
     static const bool on = [] {
@@ -218,7 +239,7 @@ bool libc_on() {
 bool is_leaf(HleFn fn) {
     for (const LibcFn& l : kLibc)
         if (l.fn == fn) return true;
-    return false;
+    return fn == hle_lock_mutex || fn == hle_unlock_mutex;
 }
 }  // namespace
 
@@ -234,12 +255,17 @@ HleFn hle_lookup(const char* name) {
 // Registered at static init, read-only afterwards: the generated code asks for every hooked instruction it runs.
 
 namespace {
-std::unordered_map<uint64_t, HleFn>& hooks() {
-    static std::unordered_map<uint64_t, HleFn> h;
+struct OffsetHash {  // MSVC's std::hash takes a number byte by byte: half of a lookup
+    size_t operator()(uint64_t offset) const { return size_t(offset * 0x9E3779B97F4A7C15ull >> 32); }
+};
+template <typename Fn>
+using ByOffset = std::unordered_map<uint64_t, Fn, OffsetHash>;
+ByOffset<HleFn>& hooks() {
+    static ByOffset<HleFn> h;
     return h;
 }
-std::unordered_map<uint64_t, GateFn>& gates() {
-    static std::unordered_map<uint64_t, GateFn> g;
+ByOffset<GateFn>& gates() {
+    static ByOffset<GateFn> g;
     return g;
 }
 // Hooks and gates by name, until main is loaded (bind_named_hooks)
@@ -456,7 +482,56 @@ inline void call_thunk(CPU& c, const Thunk& th) {
     t_missing_name = prev;
 }
 
+// NX_CALL_COUNTS=<file>: which functions each indirect call of the game went to and how often, for tools/hot_calls.py:
+// "<return address> <function> <calls>" lines, written every 10 s. The call cache is off then, so call_slow sees them all.
+const char* const g_counts_file = std::getenv("NX_CALL_COUNTS");
+struct CallCount {
+    std::atomic<uint64_t> key{0}, calls{0};  // key: both addresses, from NX_BASE in words
+};
+std::vector<CallCount> g_call_counts(g_counts_file ? 1u << 18 : 0);
+
+class CountedCall {
+public:
+    CountedCall(const CPU& c, uint64_t to) {
+        if (!g_counts_file) return;
+        const std::pair here(c.x[30], c.x[31]);
+        if (here != t_running) count(here.first, to);  // the same: the function called from there goes on in another
+        before = std::exchange(t_running, here);
+    }
+    ~CountedCall() {
+        if (g_counts_file) t_running = before;
+    }
+
+private:
+    static inline thread_local std::pair<uint64_t, uint64_t> t_running;
+    std::pair<uint64_t, uint64_t> before;
+
+    static void count(uint64_t from, uint64_t to) {
+        const uint64_t key = ((from - NX_BASE) >> 2) << 32 | uint32_t((to - NX_BASE) >> 2);
+        for (size_t k = (key * 0x9E3779B97F4A7C15ull) >> 46;; k = (k + 1) % g_call_counts.size()) {
+            uint64_t have = 0;
+            if (g_call_counts[k].key.compare_exchange_strong(have, key, std::memory_order_relaxed) || have == key)
+                return void(g_call_counts[k].calls.fetch_add(1, std::memory_order_relaxed));
+        }
+    }
+};
+
+void write_call_counts() {
+    for (const std::string part = std::string(g_counts_file) + ".part";;) {
+        std::this_thread::sleep_for(std::chrono::seconds(10));
+        std::ofstream f(part);
+        for (const CallCount& e : g_call_counts)
+            if (const uint64_t key = e.key.load(std::memory_order_relaxed))
+                f << std::hex << NX_BASE + (key >> 32) * 4 << ' ' << NX_BASE + uint64_t(uint32_t(key)) * 4 << ' ' << std::dec
+                  << e.calls.load(std::memory_order_relaxed) << '\n';
+        f.close();
+        std::error_code ec;
+        std::filesystem::rename(part, g_counts_file, ec);
+    }
+}
+
 [[gnu::noinline]] void call_slow(CPU& c, uint64_t t) {
+    const CountedCall counted(c, t);
     if (uint64_t thunk = t - kThunkBase; thunk < kThunkSize && thunk / 16 < g_thunks.size()) {  // call() takes them first
         call_thunk(c, g_thunks[thunk / 16]);
         return;
@@ -575,7 +650,7 @@ void load_modules(const ModuleInfo* const* mods, size_t count, const std::string
         {  // the call cache covers every module while they all fit 2^34 bytes (keys are 32-bit words)
             static const bool cache = [] {
                 const char* e = std::getenv("NX_CALL_CACHE");
-                return !(e && e[0] == '0');
+                return !(e && e[0] == '0') && !g_counts_file;
             }();
             uint64_t lo = ~0ull, hi = 0;
             for (size_t k = 0; k < g_fast_count; k++)
@@ -631,6 +706,7 @@ void load_modules(const ModuleInfo* const* mods, size_t count, const std::string
             *slot = target + uint64_t(r.addend);
         }
     }
+    if (g_counts_file) std::thread(write_call_counts).detach();
     log("linked: %zu to HLE, %zu across modules, %zu unresolved", hle, linked, missing);
     register_hle_call_overrides();
     for (auto& lm : g_modules)

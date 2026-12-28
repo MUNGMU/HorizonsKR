@@ -2,6 +2,7 @@
 // resources, draws). Everything here runs under the GPU lock taken by gpu_submit / gpu_present.
 #pragma once
 
+#include <array>
 #include <atomic>
 #include "nvn_per_thread.h"
 
@@ -48,6 +49,7 @@ struct GpuImage {
     VkComponentMapping swizzle{};  // for sampling (attachment views stay identity)
     bool storage = false;          // created with VK_IMAGE_USAGE_STORAGE_BIT (compute shaders write it)
     bool mutable_format = true;    // views may use another format (MUTABLE_FORMAT; nvn_image.cpp, ubwc_flags)
+    VkFormat other_view = VK_FORMAT_UNDEFINED;  // the only other format of its views, when the image was made with a list
     uint64_t rendered_at = 0;      // the pass-end serial of the last pass that rendered into it (nvn_draw.cpp)
     // An R8 texture always read as (1, 1, 1, R) (a glyph cache): stored as RGBA8 (255, 255, 255, R) and sampled
     // without swizzle: MoltenVK returns alpha 0 for that view swizzle on a 2D-array view.
@@ -243,7 +245,7 @@ Upload upload(const void* data, uint64_t size, uint64_t align);
 // Descriptor sets for this submit (freed when it completes).
 VkDescriptorSet descriptor_set(VkDescriptorSetLayout layout);
 VkDescriptorPool make_descriptor_pool(uint32_t scale = 1);  // 4096 sets times that
-bool descriptor_layout_counts(VkDescriptorSetLayout layout, uint32_t (&by_type)[16]);  // descriptors of a layout, by VkDescriptorType (nvn_pipeline.cpp)
+const std::array<uint32_t, 16>* descriptor_layout_counts(VkDescriptorSetLayout layout);  // by VkDescriptorType (nvn_pipeline.cpp)
 
 // A lost device or a submit running past 2 s: the process ends at once.
 [[noreturn]] void gpu_hung(const char* why);
@@ -275,7 +277,7 @@ bool pipelined();  // NX_PIPELINED: fences not waited for, write-backs copied be
 void log_device_caps(VkPhysicalDevice physical, const std::vector<VkExtensionProperties>& extensions);
 uint32_t upload_memory_type(uint32_t bits);  // the upload ring's memory type (nvn_caps.cpp)
 bool native_r11g11b10();  // NVN 0x3f as B10G11R11_UFLOAT (nvn_caps.cpp; Android)
-bool ubwc_flags();  // MUTABLE_FORMAT only with a format list (nvn_caps.cpp; Android)
+bool ubwc_flags();  // MUTABLE_FORMAT only with a format list (nvn_caps.cpp; not on Apple)
 void frame_init(VkCommandPool pool, uint32_t family, VkBuffer ring, uint8_t* ring_ptr, uint64_t ring_size);
 VkCommandBuffer frame_begin(bool replay);  // NX_ASYNC_GPU, replay: submits with write-backs retired first
 VkSemaphore frame_acquire_semaphore();
@@ -286,6 +288,7 @@ uint64_t frame_upload_used();
 uint64_t frame_ring_size();  // the slots' upload ring (0: synchronous submits, no ring)
 void write_back_before_read(const uint8_t* p, uint64_t size, const char* why = "");  // nvn_frames.cpp: a late write-back's bytes
 bool late_pending(const uint8_t* p, uint64_t size);
+bool late_copies_early();  // late_copy runs before this part of the submit: a render pass may stay open
 void late_prepare(const uint8_t* p, uint64_t size);  // nvn_frames.cpp: before a storage copy reads guest bytes
 bool late_copy(VkCommandBuffer cb, const uint8_t* p, uint64_t size, VkBuffer to, uint64_t to_offset);
 bool ab_b(const char* name);  // nvn_vk.cpp: NX_AB=<name>, the B half of an in-run A/B test
@@ -357,7 +360,7 @@ void draw_end_rendering(VkCommandBuffer cb, int reason = 0);  // before transfer
 void draw_clear(VkCommandBuffer cb, const Targets& targets, const Cmd& c);  // nvn_clears.cpp
 // nvn_clears.cpp: clears pending as the next pass's loadOps; nvn_draw.cpp: the open pass, for it.
 bool clears_pending_image(const GpuImage* img);
-bool clears_pending_other(const Targets& t);
+void clears_flush_for(VkCommandBuffer cb, const Targets& t);  // before a pass on t: clears of its images it does not take
 uint32_t clears_apply(const Targets& t, VkRenderingAttachmentInfo* colors, VkRenderingAttachmentInfo& depth,
                       VkRenderingAttachmentInfo& stencil);
 void clears_flush(VkCommandBuffer cb);  // outside a pass: the pending clears in a pass of their own
@@ -400,10 +403,8 @@ bool mask_clear(VkCommandBuffer cb, const Targets& t, uint32_t slot, uint32_t ma
                 const VkRect2D& rect);
 // nvn_replay.cpp: a command list into `cb` (`depth`: CallList nesting).
 void replay_list(VkCommandBuffer cb, Targets& st, const CmdList& list, int depth);
-CmdList* submit_command_list(uint64_t handle);
 bool parallel_plan_on();  // nvn_parallel.cpp (docs/PARALLEL_REPLAY.md)
-void parallel_plan_frame(const std::vector<std::shared_ptr<CmdList>>& lists);  // command_list(), once per handle per submit (kept alive by it)
-void submit_lists_reset();  // at each submit's start (draw_begin_submit)
+void parallel_plan_frame(const std::vector<std::shared_ptr<CmdList>>& lists);
 
 void replay_copy(VkCommandBuffer cb, const Cmd& c, const CmdList& list);  // nvn_copy.cpp: texture copies
 void replay_buffer_copy(VkCommandBuffer cb, const Cmd& c, const CmdList& list);  // nvn_copy.cpp: buffer -> texture

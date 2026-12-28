@@ -184,7 +184,7 @@ void clear_window_sides(VkCommandBuffer cb, const Targets& t, VkExtent2D extent,
 
 void begin_rendering(VkCommandBuffer cb, const Targets& t) {
     if ((*t_bail)) return;
-    if (clears_pending_other(t)) clears_flush(cb);  // other targets' clears first, in order
+    clears_flush_for(cb, t);  // clears of these images under other targets first, in order
     // An image never written (layout UNDEFINED) has nothing to load: loadOp CLEAR to zero, not a LOAD of whatever
     // the memory held; a pending clear still wins (clears_apply). Env: bisecting.
     static const bool load_undefined = std::getenv("NX_UNDEFINED_LOAD") != nullptr;
@@ -377,8 +377,8 @@ void vertex_read_barrier(VkCommandBuffer cb, const ShaderInfo* vs) {
 // NX_DRAW_TIMING=1: where a draw's CPU time goes, by part (the timer register, ~40 ns ticks on Apple silicon; averaged
 // over thousands of draws), logged every 300 submits as microseconds per submit.
 const char* const kDrawParts[] = {"textures", "build_sets", "inputs", "pass+key+pipeline", "bind", "draw+after",
-                                  "bs:buffers", "bs:textures", "bind:resolve", "bind:update", "tex:gather"};
-constexpr int kDrawPartCount = 11;
+                                  "bs:buffers", "bs:textures", "bind:resolve", "tex:gather"};
+constexpr int kDrawPartCount = 10;
 uint64_t g_draw_part[kDrawPartCount] = {}, g_draw_mark = 0, g_draw_timed = 0;
 std::map<std::string, uint64_t> g_draws_by_target;
 bool draw_timing() {
@@ -1243,7 +1243,7 @@ bool draw(VkCommandBuffer cb, const Targets& t, uint32_t mode, bool indexed, con
         for (uint32_t i = 0; i < tt.color_count; i++) colour |= tt.colors[i] && ((*g_state).mask.mask[i] & 0xF);
         // In order only: a worker's draws are left out (NX_PARALLEL_REPLAY), and the depth stays whole then.
         if (!*t_parallel_worker && temporal_depth_draw(di, (*g_state).depth.depth_write, colour)) {
-            if (pass_open_on(tt)) draw_end_rendering(cb, 5);
+            draw_end_rendering(cb, 5);
             temporal_keep_depth(cb, *di);
         }
         if ((*g_state).depth.depth_write) temporal_note_depth(di);
@@ -1279,13 +1279,13 @@ bool draw(VkCommandBuffer cb, const Targets& t, uint32_t mode, bool indexed, con
     }
     if (wi) (*g_uw) = {true, wi->sx, wi->sy};
     bool need_break = gathered & kNeedBreak;
-    if (gathered & kSampledPending) clears_flush(cb);  // cleared (and stored) before it is sampled
     static const bool bytes = std::getenv("NX_TARGETS_MEMCMP") != nullptr;  // bisecting
     bool targets_changed = !(*g_rendering) || (bytes ? std::memcmp(&(*g_pass), &tt, sizeof tt) != 0 : !targets_same((*g_pass), tt));
     if ((*g_rendering) && (need_break || targets_changed)) {
         (targets_changed ? (*g_stats).breaks_targets : (*g_stats).breaks_textures)++;
-        draw_end_rendering(cb, 1);
+        pass_end_only(cb, 1);
     }
+    if (gathered & kSampledPending) clears_flush(cb);  // cleared (and stored) before it is sampled
 
     if (GpuImage* sampled = sampled_bound_depth(tt)) {
         if (worker_bail("sampled depth target")) return false;
