@@ -346,7 +346,7 @@ PerThread<TlsArray<BufMemo, 2048>> g_buf_memo;
 PerThread<uint64_t> g_memo_hits, g_memo_misses;
 
 VkDescriptorBufferInfo buffer_of(VkCommandBuffer cb, const void* bytes, uint64_t size, uint64_t min_size = 16,
-                                 bool write_back = false, bool guest = true) {
+                                 bool write_back = false, bool guest = true, bool* keeps = nullptr) {
     // robustBufferAccess2 checks bounds at the range rounded up to its alignment: the binding is that size, so the
     // bytes up to the check are this upload's zeros, not the next one's data (vk_robust_buffer_align, 16 otherwise).
     const uint64_t a = vk_robust_buffer_align();
@@ -357,11 +357,15 @@ VkDescriptorBufferInfo buffer_of(VkCommandBuffer cb, const void* bytes, uint64_t
         BufMemo& m = (*g_buf_memo)[(uintptr_t(p) >> 4 ^ uintptr_t(p) >> 15 ^ size * 0x9E37u) & 2047];
         if (memo && p && m.p == p && m.size == size && m.n == n && m.epoch == (*g_upload_epoch)) {
             (*g_memo_hits)++;
+            if (keeps) *keeps = true;
             return m.info;
         }
         Upload u = read_upload(cb, p, size, n, 256);
         VkDescriptorBufferInfo info{u.buffer, u.offset, n};
-        if (memo && p && size && !written_overlaps(p, size)) m = {p, size, n, (*g_upload_epoch), info}, (*g_memo_misses)++;
+        if (memo && p && size && !written_overlaps(p, size)) {
+            m = {p, size, n, (*g_upload_epoch), info}, (*g_memo_misses)++;
+            if (keeps) *keeps = true;
+        }
         return info;
     }
     if (write_back && p && size && !written_separate()) {
@@ -381,7 +385,9 @@ VkDescriptorBufferInfo buffer_of(VkCommandBuffer cb, const void* bytes, uint64_t
 }  // namespace
 
 // A uniform block binding's buffer, from the bound range (build_sets; draw merging's run continuation, nvn_draw.cpp).
-VkDescriptorBufferInfo uniform_info(VkCommandBuffer cb, const ShaderInfo* s, const DescriptorBinding& b, const Range& r) {
+VkDescriptorBufferInfo uniform_info(VkCommandBuffer cb, const ShaderInfo* s, const DescriptorBinding& b, const Range& r,
+                                    bool* keeps) {
+    if (keeps) *keeps = !r.address;  // nothing bound: zeros
     const uint8_t* p = r.address ? guest_bytes(r.address) : nullptr;
     // Reads past the bound size return 0 on Maxwell and garbage on Metal (a UI shader read c3[10] of a 0x90-byte
     // block and wrote Inf): the bound data goes in a zero-padded 4 KB at least. Banks the shader indexes with a
@@ -397,8 +403,11 @@ VkDescriptorBufferInfo uniform_info(VkCommandBuffer cb, const ShaderInfo* s, con
     // In place (nvn_zero_copy.cpp) when every byte bound is the block's own: past it Maxwell reads 0.
     const uint64_t a = vk_robust_buffer_align();  // as buffer_of sizes the binding
     const uint64_t n = (std::max<uint64_t>((size + 15) & ~15ull, min_size) + a - 1) & ~(a - 1);
-    if (Upload u; p && n <= r.size && zero_copy_range(r.address, n, zero_copy_uniform_align(), u)) return {u.buffer, u.offset, n};
-    return buffer_of(cb, p, size, min_size);
+    if (Upload u; p && n <= r.size && zero_copy_range(r.address, n, zero_copy_uniform_align(), u)) {
+        if (keeps) *keeps = true;
+        return {u.buffer, u.offset, n};
+    }
+    return buffer_of(cb, p, size, min_size, false, true, keeps);
 }
 
 namespace {
@@ -415,6 +424,30 @@ struct Descriptors {
     uint32_t dynamic_offset[64] = {};  // their ring offsets, by binding
 };
 PerThread<Descriptors> g_sets;
+
+// What the writes of sets 0 and 1 in g_sets were made from (graphics only), for rebuild_sets. Good while the upload
+// epoch stands: as for BufMemo, a copy made in it still holds the bytes.
+struct Built {
+    uint64_t epoch = 0;  // 0: not to be used again
+    const std::vector<const ShaderInfo*>* shaders = nullptr;
+    const ProgramLayout* layout = nullptr;
+    bool has_viewport = false, reads_storage = false;
+    bool resolved = false;  // g_sets' sets are those of its writes
+    int32_t viewport[4] = {};
+    UwTarget uw;
+    RenderScales scales;
+    Range storage[2][16];  // stages 0 and 1 (api_stage)
+    struct Block {
+        const ShaderInfo* shader;
+        const DescriptorBinding* binding;
+        const Range* bound;  // in g_state
+        Range range;         // what the write was made from
+        uint32_t at;         // the write, in its set
+        bool dynamic;
+    };
+    std::vector<Block> blocks;
+};
+PerThread<Built> g_built;
 
 // The set cache: a set with the same layout and the same writes as one made earlier in this submit is that set.
 // Allocating and writing up to four sets per draw is mostly driver time on Adreno; texture sets repeat across the draws
@@ -569,19 +602,11 @@ void texture_for(uint64_t handle, uint64_t& texture, SamplerInfo& sampler, ViewI
     if (view) *view = s->view;
 }
 
-// Descriptor sets for a program's stages from the bound state: buffers (sets 0/1), textures (set 2, (*g_textures) as
-// gather_textures left them), storage images (set 3). Records uploads and layout changes, so it runs outside render
-// passes when textures or images need them. A set is allocated when its first binding is written: the sets no stage
-// declares anything in (usually two of the four) are neither allocated nor bound.
-void build_sets(VkCommandBuffer cb, const std::vector<const ShaderInfo*>& shaders, const ProgramLayout& layout) {
-    Descriptors& d = (*g_sets);
-    if (draw_slow(kSlowScratch)) d = Descriptors{};
-    for (auto& w : d.writes) w.clear();
-    d.dynamic = 0;
-    const bool shared = !draw_slow(kSlowUploads);
-    float vw = (*g_state).has_viewport ? float((*g_state).viewport[2]) : 1280.0f;
-    float vh = (*g_state).has_viewport ? float((*g_state).viewport[3]) : 720.0f;
-    RenderScales scales;
+namespace {
+// What the support buffer is made from: the viewport the shaders see and the scales of the textures in g_textures.
+void support_inputs(const std::vector<const ShaderInfo*>& shaders, float& vw, float& vh, RenderScales& scales) {
+    vw = (*g_state).has_viewport ? float((*g_state).viewport[2]) : 1280.0f;
+    vh = (*g_state).has_viewport ? float((*g_state).viewport[3]) : 720.0f;
     if ((*g_uw).on && (*g_state).has_viewport) {  // screen scale: the viewport the shaders see is the scaled one
         int32_t x = (*g_state).viewport[0], w = (*g_state).viewport[2], y = (*g_state).viewport[1], h = (*g_state).viewport[3];
         uw_span(x, w, UINT32_MAX, (*g_uw).sx);
@@ -594,8 +619,7 @@ void build_sets(VkCommandBuffer cb, const std::vector<const ShaderInfo*>& shader
         const ShaderInfo* fs = nullptr;
         for (const ShaderInfo* s : shaders)
             if (s->stage == ShaderStage::Fragment) fs = s;
-        if (fs)
-            for (const DescriptorBinding& b : fs->refl.bindings) scales.frag_count += b.set == 2 || b.set == 3;
+        if (fs) scales.frag_count = fs->refl.scale_count;
         const DrawTextures& tex = (*g_textures);
         for (size_t k = 0; k < tex.bindings.size() && k < tex.resolved.size() && scales.n < 16; k++) {
             auto [s, b] = tex.bindings[k];
@@ -603,14 +627,28 @@ void build_sets(VkCommandBuffer cb, const std::vector<const ShaderInfo*>& shader
             if (!img || !img->uw) continue;
             float v = std::min(img->sx, img->sy);
             if (v == 1.0f) continue;
-            uint32_t rank = 0;  // the translator numbers a stage's textures in binding order
-            for (const DescriptorBinding& o : s->refl.bindings) rank += o.set == 2 && o.binding < b->binding;
+            const uint32_t rank = b->rank;  // the translator numbers a stage's textures in binding order
             bool frag = s->stage == ShaderStage::Fragment;
             if (frag && (*g_uw).on && std::fabs((*g_uw).s() - v) < 1e-3f) v = -v;
             scales.index[scales.n] = uint8_t(std::min<uint32_t>(frag || s->stage == ShaderStage::Compute ? rank : rank + uint32_t(scales.frag_count), 255));
             scales.value[scales.n++] = v;
         }
     }
+}
+
+// Sets 0 and 1 of build_sets.
+void build_buffers(VkCommandBuffer cb, const std::vector<const ShaderInfo*>& shaders, const ProgramLayout& layout, float vw,
+                   float vh, const RenderScales& scales) {
+    Descriptors& d = (*g_sets);
+    if (draw_slow(kSlowScratch)) d = Descriptors{};
+    for (auto& w : d.writes) w.clear();
+    d.dynamic = 0;
+    Built& built = *g_built;
+    const uint64_t epoch = *g_upload_epoch;
+    // Every buffer below stays what it is while the epoch stands (a parallel worker's misses the replay thread's).
+    bool keeps = !draw_slow(~0u) && !*t_parallel_worker;
+    built.epoch = 0, built.resolved = built.reads_storage = false, built.blocks.clear();
+    const bool shared = !draw_slow(kSlowUploads);
     SupportBuffer sb;  // built when a binding gets a copy of its own
     bool sb_built = false;
     auto support = [&]() -> VkDescriptorBufferInfo {
@@ -656,7 +694,8 @@ void build_sets(VkCommandBuffer cb, const std::vector<const ShaderInfo*>& shader
                 case NvnSource::ConstantData: info = buffer_of(cb, s->constants.data(), s->constants.size()); break;
                 case NvnSource::UniformBlock:
                 case NvnSource::UniformAsStorage: {
-                    const Range& r = b.nvn.index >= 0 && b.nvn.index < 18 ? (*g_state).uniforms[st][b.nvn.index] : Range{};
+                    static const Range none{};
+                    const Range& r = b.nvn.index >= 0 && b.nvn.index < 18 ? (*g_state).uniforms[st][b.nvn.index] : none;
                     const uint8_t* p = r.address ? guest_bytes(r.address) : nullptr;
                     if (static const bool tr8 = std::getenv("NX_TRACE_C8") != nullptr; tr8 && s->stage == ShaderStage::Fragment && b.nvn.index == 5 && p) {
                         static int shown = 0;
@@ -677,7 +716,10 @@ void build_sets(VkCommandBuffer cb, const std::vector<const ShaderInfo*>& shader
                                 (unsigned long long)nz, (long long)first, line.c_str());
                         }
                     }
-                    info = uniform_info(cb, s, b, r);
+                    bool same = false;
+                    info = uniform_info(cb, s, b, r, &same);
+                    keeps &= same;
+                    built.blocks.push_back({s, &b, &r, r, uint32_t(d.writes[b.set].size()), false});
                     break;
                 }
                 case NvnSource::StorageBuffer: {
@@ -687,10 +729,13 @@ void build_sets(VkCommandBuffer cb, const std::vector<const ShaderInfo*>& shader
                     if (!written && s->stage != ShaderStage::Compute && written_overlaps(p, size)) written_count_bind();
                     // At least 64 KB: Metal does not bound-check, and a shader writing past a small or missing
                     // buffer overwrites the next data in the upload buffer (garbage everywhere after a compute).
-                    info = buffer_of(cb, p, size, written ? 0x10000 : pad_min(0x10000), written);
+                    bool same = false;
+                    info = buffer_of(cb, p, size, written ? 0x10000 : pad_min(0x10000), written, true, &same);
+                    keeps &= same, built.reads_storage = true;
                     break;
                 }
                 case NvnSource::DriverConstants: {
+                    built.reads_storage = true;
                     if (const uint8_t* block = shared ? constants_block(s->stage, st) : nullptr) {
                         Upload u = dedup_upload(block, 0x1000, 0x1000, 256);
                         info = {u.buffer, u.offset, 0x1000};
@@ -706,10 +751,33 @@ void build_sets(VkCommandBuffer cb, const std::vector<const ShaderInfo*>& shader
             if (b.set == 0 && b.binding < 64 && layout.dynamic >> b.binding & 1) {  // the offset goes with the bind
                 d.dynamic |= 1ull << b.binding, d.dynamic_offset[b.binding] = uint32_t(info.offset);
                 info.offset = 0, type = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC;
+                if (!built.blocks.empty() && built.blocks.back().binding == &b) built.blocks.back().dynamic = true;
             }
             d.writes[b.set].push_back(set_write(b.binding, type, info));
         }
     }
+    if (keeps && epoch == *g_upload_epoch && !shaders.empty() && shaders[0]->stage != ShaderStage::Compute) {
+        const State& s = *g_state;
+        built.epoch = epoch, built.shaders = &shaders, built.layout = &layout, built.uw = *g_uw, built.scales = scales;
+        built.has_viewport = s.has_viewport;
+        std::memcpy(built.viewport, s.viewport, sizeof built.viewport);
+        if (built.reads_storage) std::memcpy(built.storage, s.storage, sizeof built.storage);
+    }
+}
+}  // namespace
+
+// Descriptor sets for a program's stages from the bound state: buffers (sets 0/1), textures (set 2, (*g_textures) as
+// gather_textures left them), storage images (set 3). Records uploads and layout changes, so it runs outside render
+// passes when textures or images need them. A set is allocated when its first binding is written: the sets no stage
+// declares anything in (usually two of the four) are neither allocated nor bound.
+void build_sets(VkCommandBuffer cb, const std::vector<const ShaderInfo*>& shaders, const ProgramLayout& layout) {
+    Descriptors& d = (*g_sets);
+    float vw, vh;
+    RenderScales scales;
+    support_inputs(shaders, vw, vh, scales);
+    // The same program again with other textures: sets 0 and 1 as the fast path has them.
+    if (std::memcmp(&(*g_built).scales, &scales, sizeof scales) != 0 || !rebuild_sets(cb, shaders, layout))
+        build_buffers(cb, shaders, layout, vw, vh, scales);
     draw_part(6);
     if (*g_keep_set2) return;  // the fast path: set 2 kept, no storage images (it is not taken with them)
     const DrawTextures& t = (*g_textures);
@@ -741,6 +809,36 @@ void build_sets(VkCommandBuffer cb, const std::vector<const ShaderInfo*>& shader
             d.writes[3].push_back(set_write(b.binding, VkDescriptorType(b.type), ii));
         }
     }
+}
+
+void sets_forget_built() { (*g_built).epoch = 0; }
+
+bool rebuild_sets(VkCommandBuffer cb, const std::vector<const ShaderInfo*>& shaders, const ProgramLayout& layout) {
+    Built& k = *g_built;
+    const State& s = *g_state;
+    const uint64_t epoch = *g_upload_epoch;
+    const UwTarget& uw = *g_uw;
+    if (k.epoch != epoch || k.shaders != &shaders || k.layout != &layout || k.has_viewport != s.has_viewport ||
+        std::memcmp(k.viewport, s.viewport, sizeof k.viewport) != 0 || k.uw.on != uw.on || k.uw.sx != uw.sx ||
+        k.uw.sy != uw.sy || (k.reads_storage && std::memcmp(k.storage, s.storage, sizeof k.storage) != 0))
+        return false;
+    Descriptors& d = *g_sets;
+    d.writes[2].clear(), d.writes[3].clear();  // build_sets' tail makes them
+    bool all_keep = true;
+    for (Built::Block& b : k.blocks) {
+        if (b.range.address == b.bound->address && b.range.size == b.bound->size) continue;
+        b.range = *b.bound;
+        bool keeps = false;
+        VkDescriptorBufferInfo info = uniform_info(cb, b.shader, *b.binding, b.range, &keeps);
+        all_keep &= keeps;
+        if (b.dynamic) d.dynamic_offset[b.binding->binding] = uint32_t(info.offset), info.offset = 0;
+        SetWrite& w = d.writes[b.binding->set][b.at];
+        const SetWrite now = set_write(w.binding, VkDescriptorType(w.type), info);
+        if (std::memcmp(&w, &now, sizeof w) != 0) w = now, k.resolved = false;
+    }
+    if (!all_keep) k.epoch = 0;  // good for this draw only
+    if (*g_upload_epoch != epoch) return k.epoch = 0, false;  // a late write-back came in: the kept copies may miss it
+    return true;
 }
 
 // A set with no binding in the layout is statically used by no shader, so nothing need be bound there: the runs of
@@ -785,7 +883,12 @@ void bind_sets(VkCommandBuffer cb, VkPipelineBindPoint point, const ProgramLayou
 
 void sets_resolve(const ProgramLayout& layout, ResolvedSets& r) {
     Descriptors& d = (*g_sets);
-    resolve_sets(layout);
+    if (Built& k = *g_built; k.resolved && (*g_keep_set2 || d.writes[2].empty()) && d.writes[3].empty()) {
+        d.sets[2] = *g_keep_set2, d.sets[3] = VK_NULL_HANDLE;  // rebuild_sets moved nothing but dynamic offsets
+    } else {
+        resolve_sets(layout);
+        k.resolved = (d.writes[0].empty() || d.sets[0]) && (d.writes[1].empty() || d.sets[1]);
+    }
     *g_keep_set2 = VK_NULL_HANDLE;
     draw_part(8);
     std::memcpy(r.sets, d.sets, sizeof r.sets);
@@ -935,7 +1038,12 @@ uint32_t gather_textures(const std::vector<const ShaderInfo*>& shaders) {
 // dedup may share them.
 Upload zero_stream() {
     static const uint8_t zeros[64] = {};
-    if (!draw_slow(kSlowUploads)) return dedup_upload(zeros, sizeof zeros, sizeof zeros, 16);
+    if (!draw_slow(kSlowUploads)) {
+        static PerThread<std::pair<uint64_t, Upload>> kept_pt;  // good for its upload epoch
+        auto& [epoch, up] = *kept_pt;
+        if (epoch != *g_upload_epoch) up = dedup_upload(zeros, sizeof zeros, sizeof zeros, 16), epoch = *g_upload_epoch;
+        return up;
+    }
     Upload z = upload_alloc(64, 16);
     std::memset(z.ptr, 0, 64);
     return z;
@@ -960,6 +1068,7 @@ bool draw_inputs_shared(VkCommandBuffer cb, const ShaderInfo* vs, bool indexed, 
 void sets_begin_submit() {
     if (!handles_kept()) handles_reset();
     (*g_set_generation)++, (*g_set_used) = 0, (*g_set_arena).clear();
+    sets_forget_built();
     (*g_support_used) = (*g_constants_used) = 0;
 }
 

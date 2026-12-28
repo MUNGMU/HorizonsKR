@@ -517,11 +517,25 @@ const ProgramLayout& program_layout(const std::vector<const ShaderInfo*>& stages
     static PerThread<const std::pair<const std::vector<const ShaderInfo*>, ProgramLayout>*> last_pt;  // entries stay
     auto& last = *last_pt;
     if (last && last->first == stages) return last->second;  // runs of draws use one program
+    // Programs of two stages (nearly all) by the stages' addresses: the map's compares walk vectors all over memory.
+    struct Pair {
+        const ShaderInfo *a = nullptr, *b = nullptr;
+        const std::pair<const std::vector<const ShaderInfo*>, ProgramLayout>* entry = nullptr;
+    };
+    static PerThread<TlsArray<Pair, 1024>> pairs_pt;
+    Pair* pair = nullptr;
+    if (stages.size() == 2) {
+        const uint64_t h = (uintptr_t(stages[0]) * 3 ^ uintptr_t(stages[1])) * 0x9E3779B97F4A7C15ull;
+        pair = &(*pairs_pt)[h >> 54];
+        if (pair->entry && pair->a == stages[0] && pair->b == stages[1]) return (last = pair->entry)->second;
+    }
     static PerThread<std::map<std::vector<const ShaderInfo*>, const std::pair<const std::vector<const ShaderInfo*>, ProgramLayout>*>*> front_pt;
     auto& front = *front_pt;
     if (!front) front = new std::map<std::vector<const ShaderInfo*>, const std::pair<const std::vector<const ShaderInfo*>, ProgramLayout>*>();
-    if (auto f = front->find(stages); f != front->end()) return (last = f->second)->second;
-    return ((*front)[stages] = last = &shared_layout(stages))->second;
+    if (auto f = front->find(stages); f != front->end()) last = f->second;
+    else (*front)[stages] = last = &shared_layout(stages);
+    if (pair) *pair = {stages[0], stages[1], last};
+    return last->second;
 }
 
 // ---- graphics pipelines ---------------------------------------------------------------------------------------------
@@ -1751,8 +1765,11 @@ GpuImage* ensure_contents(VkCommandBuffer cb, uint64_t texture) {
         img->rendered = false;  // the CPU's bytes replace what the GPU drew (textures_written)
         img->texels = false;
     }
-    bool dirty = t->dirty.exchange(false);
-    uint64_t dirty_lo = t->dirty_lo.exchange(UINT64_MAX), dirty_hi = t->dirty_hi.exchange(0);
+    // Nearly every texture of every draw is clean. A range being marked is taken with its `dirty`, which mark_dirty sets
+    // last.
+    bool dirty = t->dirty.load(std::memory_order_acquire) && t->dirty.exchange(false);
+    uint64_t dirty_lo = UINT64_MAX, dirty_hi = 0;
+    if (dirty) dirty_lo = t->dirty_lo.exchange(UINT64_MAX), dirty_hi = t->dirty_hi.exchange(0);
     if (dirty_hi <= dirty_lo) dirty_lo = 0, dirty_hi = UINT64_MAX;  // marked without a range: all of it
     static const bool reupload = std::getenv("NX_TEXELS_REUPLOAD") != nullptr;  // bisecting: uploaded whole
     bool upload = !img->rendered && (!img->uploaded || (dirty && (!img->texels || reupload)));

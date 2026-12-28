@@ -406,7 +406,7 @@ void draw_part(int k) {
 namespace {
 
 // The draw's viewport and scissor: the guest's, scaled to a screen target.
-void draw_viewport(float ui_x, VkViewport& vp, VkRect2D& sc) {
+void make_viewport(float ui_x, VkViewport& vp, VkRect2D& sc) {
     vp = VkViewport{0, 0, float((*g_pass_extent).width), float((*g_pass_extent).height), 0, 1};
     if ((*g_state).has_viewport)
         vp = {float((*g_state).viewport[0]), float((*g_state).viewport[1]), float((*g_state).viewport[2]),
@@ -448,6 +448,29 @@ void draw_viewport(float ui_x, VkViewport& vp, VkRect2D& sc) {
         }
     }
     vp.y += vp.height, vp.height = -vp.height;
+}
+
+// Asked for up to three times a draw, and runs of draws have the same one: the last answer is kept.
+void draw_viewport(float ui_x, VkViewport& vp, VkRect2D& sc) {
+    struct Last {
+        int32_t viewport[4], scissor[4];
+        float depth[2], ui_x, sx, sy;
+        VkExtent2D extent;
+        uint32_t flags;  // 0: nothing kept
+        VkViewport vp;
+        VkRect2D sc;
+    };
+    static_assert(offsetof(Last, vp) == 64);  // no padding in what is compared
+    static PerThread<Last> last_pt;
+    Last& last = *last_pt;
+    const State& s = *g_state;
+    Last now;
+    std::memcpy(now.viewport, s.viewport, sizeof now.viewport), std::memcpy(now.scissor, s.scissor, sizeof now.scissor);
+    now.depth[0] = s.depth_near, now.depth[1] = s.depth_far, now.ui_x = ui_x;
+    now.sx = (*g_uw).sx, now.sy = (*g_uw).sy, now.extent = *g_pass_extent;
+    now.flags = 1u | uint32_t(s.has_viewport) << 1 | uint32_t(s.has_scissor) << 2 | uint32_t((*g_uw).on) << 3;
+    if (std::memcmp(&now, &last, offsetof(Last, vp)) != 0) make_viewport(ui_x, now.vp, now.sc), last = now;
+    vp = last.vp, sc = last.sc;
 }
 
 // The end of a draw, shared by the full path and the fast path: vertex buffers, viewport and scissor (scaled to a
@@ -618,6 +641,7 @@ struct Prepared {
     float ui_x = 0;
     PipelineKey key{};      // the pipeline's key (draw merging builds the instanced variant from it)
     bool merge_ok = false;  // no per-instance vertex streams: its draws may be merged
+    uint32_t streams = 0;   // DrawInputs::used
     struct Tex {
         Texture* tex;
         GpuImage* img;
@@ -1054,9 +1078,10 @@ bool draw(VkCommandBuffer cb, const Targets& t, uint32_t mode, bool indexed, con
             return false;
         };
         sets_keep_texture_set(prep.set2);
-        build_sets(cb, *prep.shaders, *prep.layout);
+        if (!rebuild_sets(cb, *prep.shaders, *prep.layout)) build_sets(cb, *prep.shaders, *prep.layout);
         if (*t_bail) return give_up();
         DrawInputs in;
+        if (prep.merge_ok) in.used = prep.streams;
         if (!draw_inputs_shared(cb, prep.vs, indexed, c, in)) {
             (*g_stats).no_indices++;
             return give_up();
@@ -1498,7 +1523,7 @@ bool draw(VkCommandBuffer cb, const Targets& t, uint32_t mode, bool indexed, con
 
     *g_draw_layout = layout.layout;
     draw_issue(cb, t, indexed, c, in, vs, fs, ui_x);
-    if (fs && temporal_is_tonemap(fs->hash)) temporal_tonemap_done();  // the upscaled picture read (temporal_sample_redirect)
+    if (fs && temporal_is_tonemap(fs->hash)) temporal_tonemap_done(), sets_forget_built();  // the upscaled picture read (temporal_sample_redirect)
     // AMD frame generation's HUD-less picture: the tonemap's output before the UI goes over it (nvn_temporal.cpp).
     if (fs && ffx_fg_on() && temporal_is_tonemap(fs->hash) && t.color_count && t.colors[0])
         if (GpuImage* screen = image_of(t.colors[0])) {
@@ -1517,6 +1542,7 @@ bool draw(VkCommandBuffer cb, const Targets& t, uint32_t mode, bool indexed, con
         prep.set2 = sets_texture_set();
         prep.ui_x = ui_x;
         prep.key = key;
+        prep.streams = in.used;
         prep.merge_ok = !motion_draw(vs);  // object motion: push constants of each draw's own
         for (uint32_t s = 0; s < 16; s++) prep.merge_ok &= key.streams[s].divisor == 0;
         prep.textures.clear(), prep.handles.clear();
