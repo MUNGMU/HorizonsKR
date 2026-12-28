@@ -18,7 +18,7 @@
 // NX_PIPELINED_NO_SPLIT=1: no split (a submit with write-backs is waited for whole).
 //
 // Chunks: a submit's replay is also queued in parts while it is recorded, at the first point with no render pass open
-// after NX_SUBMIT_CHUNK_DRAWS draws (at twice that, a pass is ended for it), so the GPU starts on a frame a few
+// after NX_SUBMIT_CHUNK_DRAWS draws, so the GPU starts on a frame a few
 // milliseconds into its replay instead of at its end (or at the split). At most kMaxParts command buffers per submit;
 // each begins with the barrier that orders it after everything queued before.
 // Default 150 on Android, 0 (off) elsewhere: MoltenVK encodes Metal inside each vkQueueSubmit.
@@ -687,7 +687,9 @@ VkCommandBuffer frame_chunk(VkCommandBuffer cb, uint64_t draws, bool pass_open) 
     if (g_chunk_draws == UINT64_MAX) return cb;  // frame_pass_part cuts
     if (g_chunk_from == UINT64_MAX) g_chunk_from = draws;
     uint64_t since = draws - g_chunk_from;
-    if (since < g_chunk_draws || (pass_open && since < 2 * g_chunk_draws)) return cb;
+    // An open pass is never ended for it: its targets would be stored and loaded again. On a Mali-G57 the shadow map
+    // (2048x2048) cut in four, and the scene's and reflections' passes, took 13% of the frame's GPU cycles.
+    if (pass_open || since < g_chunk_draws) return cb;
     g_stats.chunks++;
     return next_part(*s);
 }
