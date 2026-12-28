@@ -161,7 +161,7 @@ struct HandleSlot {
     bool has_sampler = false;
     SamplerInfo sampler;
 };
-constexpr uint32_t kHandleSlots = 2048;  // a frame names a few hundred handles
+constexpr uint32_t kHandleSlots = 4096;  // a heavy frame names 900 handles, and the table is emptied when half full
 PerThread<TlsArray<HandleSlot, kHandleSlots>> g_handle_slots;
 PerThread<uint64_t> g_handle_generation{1};
 PerThread<uint32_t> g_handle_used;
@@ -786,7 +786,7 @@ void build_sets(VkCommandBuffer cb, const std::vector<const ShaderInfo*>& shader
         const ResolvedTexture r = k < t.resolved.size() ? t.resolved[k] : ResolvedTexture{};
         VkDescriptorImageInfo ii{};
         ii.imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
-        ii.imageView = r.texture ? sampled_view(cb, r.texture, b->image, &r.view, &ii.imageLayout)
+        ii.imageView = r.texture ? sampled_view(cb, r.texture, b->image, &r.view, &ii.imageLayout, r.object)
                                  : dummy_view(cb, b->image);
         ii.sampler = r.vk_sampler ? r.vk_sampler : sampler_for(r.sampler, b->image.depth);
         d.writes[2].push_back(set_write(b->binding, VkDescriptorType(b->type), ii));
@@ -995,8 +995,13 @@ uint32_t gather_textures(const std::vector<const ShaderInfo*>& shaders) {
         // A pool entry naming a texture that no longer exists samples the dummy, like no texture (else it would end
         // the render pass at every draw).
         if (HandleSlot* slot = handle_slot(handle)) {
-            if (slot->object) texture = slot->texture, slot->object->last_sampled = submit_ns;
-            r.sampler = slot->sampler, r.view = slot->view;
+            if (slot->object) {
+                texture = slot->texture;
+                // Sampled by many draws of a submit: marked once (a locked write otherwise).
+                auto& at = slot->object->last_sampled;
+                if (at.load(std::memory_order_relaxed) != submit_ns) at.store(submit_ns, std::memory_order_relaxed);
+            }
+            r.sampler = slot->sampler, r.view = slot->view, r.object = slot->object;
             VkSampler& vk = slot->vk_sampler[b->image.depth ? 1 : 0];  // the same for every draw: a cache key built
             if (!vk) vk = sampler_for(slot->sampler, b->image.depth);  // per binding otherwise (nvn_sampler.cpp)
             r.vk_sampler = vk;
@@ -1013,16 +1018,16 @@ uint32_t gather_textures(const std::vector<const ShaderInfo*>& shaders) {
         // undefined (Arm Mali: striped shadows). The depth dummy with the same sampler gives the exact result.
         if (texture && b->image.depth) {
             const uint32_t f = r.sampler.compare_func;
-            const GpuImage* gi = (f == 0 || f == 1 || f >= 8) ? image_of(texture) : nullptr;
+            const GpuImage* gi = (f == 0 || f == 1 || f >= 8) ? image_of(texture, r.object) : nullptr;
             if (gi && !(gi->aspect & VK_IMAGE_ASPECT_DEPTH_BIT)) texture = 0;
         }
         r.texture = texture;
-        if (texture ? !sampled_ready(texture) : !dummy_ready(b->image)) {
+        if (texture ? !sampled_ready(texture, r.object) : !dummy_ready(b->image)) {
             if (worker_bail(texture ? "texture not ready" : "dummy not made")) return out;  // an upload or a dummy to make: the replay thread's
             out |= kNeedBreak;
         }
         if (!texture) continue;
-        GpuImage* img = image_of(texture);
+        GpuImage* img = image_of(texture, r.object);
         // Sampling one of the open pass's targets (a depth buffer read back by the character lighting) needs what
         // was rendered stored first: a fresh pass. Only when a draw of this pass wrote it (pass_wrote, nvn_draw.cpp).
         if (pass_wrote(img)) out |= kNeedBreak;

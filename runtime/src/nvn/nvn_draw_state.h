@@ -20,6 +20,9 @@ struct Range {
 struct State {
     uint64_t program = 0;
     Range uniforms[kStages][18], storage[kStages][16], vertex_buffers[16];
+    // What changed since draw merging last looked (merge_snapshot): bit k, the vertex stage's uniform bank k; bit 63,
+    // any other buffer a draw reads, the viewport or the scissor.
+    uint64_t rebound = ~0ull;
     uint64_t textures[kStages][32] = {};  // NVN texture handles by sampler binding
     uint64_t images[kStages][16] = {};    // NVN image handles by image binding (BindImage)
     uint64_t texture_pool = 0, sampler_pool = 0;
@@ -130,6 +133,7 @@ bool draw_slow(uint32_t what);
 // What a texture binding of the draw being replayed samples.
 struct ResolvedTexture {
     uint64_t texture = 0;  // guest NVNtexture*; 0: nothing behind the binding (the dummy)
+    Texture* object = nullptr;  // get<Texture>(texture), when the handle cache has it
     SamplerInfo sampler;
     ViewInfo view;
     VkSampler vk_sampler = VK_NULL_HANDLE;  // sampler_for(sampler, shadow) when the handle cache has it

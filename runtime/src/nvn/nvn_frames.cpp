@@ -397,7 +397,9 @@ bool late_copy(VkCommandBuffer cb, const uint8_t* p, uint64_t size, VkBuffer to,
         // particles are moved by a compute shader while the game writes each new drop's birth time beside them, and a
         // whole copy would put old births back over the new ones. NX_LATE_COPY_WHOLE=1: the whole range.
         static const bool whole = std::getenv("NX_LATE_COPY_WHOLE") != nullptr;
-        std::vector<VkBufferCopy> runs;
+        static PerThread<std::vector<VkBufferCopy>> kept;  // its memory: grown run by run otherwise
+        std::vector<VkBufferCopy>& runs = *kept;
+        runs.clear();
         const uint64_t src0 = uint64_t(r.from - g_ring_ptr), dst0 = to_offset;
         if (whole || !r.before || r.before->size() < r.size || (lo - r.p) % 4 || (hi - lo) % 4) {
             runs.push_back({src0 + uint64_t(lo - r.p), dst0 + uint64_t(lo - p), uint64_t(hi - lo)});

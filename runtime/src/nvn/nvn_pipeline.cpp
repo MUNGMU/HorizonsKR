@@ -1690,8 +1690,8 @@ void pipeline_begin_submit() {
 
 PerThread<uint64_t[6]> g_not_ready;  // why sampled_ready said no: no image, dirty, texel writes, rendered, not uploaded, layout
 
-bool sampled_ready(uint64_t texture) {
-    Texture* t = get<Texture>(texture);
+bool sampled_ready(uint64_t texture, Texture* t) {
+    if (!t) t = get<Texture>(texture);
     if (!t || !t->image) return (*g_not_ready)[0]++, false;  // no image yet (missing textures are the caller's)
     check_linear_content(*t);
     // Written behind the GPU (textures_written): even a rendered image is uploaded, outside the pass.
@@ -1744,14 +1744,14 @@ void keep_game_size(Texture& t) {
     }
 }
 
-GpuImage* ensure_contents(VkCommandBuffer cb, uint64_t texture) {
-    Texture* t = get<Texture>(texture);
+GpuImage* ensure_contents(VkCommandBuffer cb, uint64_t texture, Texture* t) {
+    if (!t) t = get<Texture>(texture);
     // A screen target written behind the GPU (textures_written: Happy Home Paradise decodes each photo's JPEG into a
     // 960x540 one) holds the game's size in guest memory: widened, it was cleared instead of uploaded (blank photos).
     if (t && t->uw && !(*t_parallel_worker) && t->dirty.load(std::memory_order_acquire) &&
         t->written_behind.load(std::memory_order_acquire))
         keep_game_size(*t);
-    GpuImage* img = t ? image_of(texture) : nullptr;
+    GpuImage* img = t ? image_of(texture, t) : nullptr;
     if (!img) return nullptr;
     // A parallel replay worker (docs/PARALLEL_REPLAY.md) only samples what needs nothing done: an upload, texel
     // writes or a first clear are the replay thread's.
@@ -1814,9 +1814,9 @@ GpuImage* ensure_contents(VkCommandBuffer cb, uint64_t texture) {
 }
 
 VkImageView sampled_view(VkCommandBuffer cb, uint64_t texture, const ImageShape& shape, const ViewInfo* view,
-                         VkImageLayout* layout) {
+                         VkImageLayout* layout, Texture* t) {
     *layout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
-    GpuImage* img = sampled_depth_redirect(temporal_sample_redirect(ensure_contents(cb, texture)));  // upscaling: the tonemap's input; a draw's own depth: a copy
+    GpuImage* img = sampled_depth_redirect(temporal_sample_redirect(ensure_contents(cb, texture, t)));  // upscaling: the tonemap's input; a draw's own depth: a copy
     static uint64_t no_image = 0, incompatible = 0;
     if (!img) {
         if (++no_image % 100000 == 1) log("nvn/vk: dummy sampled: %llu with no image, %llu with an incompatible view",
@@ -1833,7 +1833,7 @@ VkImageView sampled_view(VkCommandBuffer cb, uint64_t texture, const ImageShape&
     static const bool pool_any = std::getenv("NX_POOL_SWIZZLE_ANY") != nullptr;
     ViewInfo vi = view ? *view : ViewInfo{};
     if (!vi.swizzle && !img->alpha_from_r)
-        if (Texture* t = get<Texture>(texture)) {
+        if (t || (t = get<Texture>(texture))) {
             uint32_t s = pool_any || !view ? t->pool_swizzle.load() : 0u;
             if (!s)
                 for (int k = 0; k < 4; k++) s |= uint32_t(std::min<uint8_t>(t->swizzle[k], 5)) << (8 * k);

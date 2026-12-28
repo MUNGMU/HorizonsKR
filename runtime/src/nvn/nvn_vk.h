@@ -88,7 +88,7 @@ VkPhysicalDevice pick_physical_device(const std::vector<VkPhysicalDevice>& devic
 uint32_t memory_type(uint32_t bits, VkMemoryPropertyFlags want);
 
 // The image behind an NVN texture (guest NVNtexture*), made on first use.
-GpuImage* image_of(uint64_t texture);
+GpuImage* image_of(uint64_t texture, Texture* t = nullptr);  // t: get<Texture>(texture), when at hand
 // Presents replayed so far (the replay thread's frames, in queue order with the submits).
 extern uint64_t g_replay_presents;
 // NX_1D_IMAGES=1 (bisecting, nvn_pipeline.cpp): NVN 1D and 1D-array textures as Vulkan 1D images. By default they

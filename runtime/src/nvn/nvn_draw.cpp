@@ -695,12 +695,10 @@ struct Merge {
         const uint8_t* p;
         uint32_t size;
     } src[2][kMergeMax];
-    // Run continuation (merge_continues): the data the run's last draw was built from. A next draw that binds the same
-    // but the run's blocks is counted in without building its sets and inputs again.
+    // Run continuation (merge_continues): the data the run's last draw was built from. A next draw that rebinds
+    // (State::rebound) only the run's blocks is counted in without building its sets and inputs again.
     uint64_t epoch = 0, a0 = 0;
-    Range uniforms[2][18], storage[2][16], vertex_buffers[16];  // stages 0 and 1 (nvn_sets.cpp's api_stage)
-    int32_t viewport[4] = {}, scissor[4] = {};
-    bool has_viewport = false, has_scissor = false;
+    Range uniforms[18];  // the vertex stage's
     bool motion = false;  // temporal AA's object motion: the run's first draw's push constants
     MotionPushBytes mp;
 };
@@ -784,12 +782,9 @@ void merge_flush() {
 }
 
 void merge_snapshot(Merge& m, const Cmd& c) {
-    const State& s = *g_state;
-    std::memcpy(m.uniforms, s.uniforms, sizeof m.uniforms);
-    std::memcpy(m.storage, s.storage, sizeof m.storage);
-    std::memcpy(m.vertex_buffers, s.vertex_buffers, sizeof m.vertex_buffers);
-    std::memcpy(m.viewport, s.viewport, sizeof m.viewport), std::memcpy(m.scissor, s.scissor, sizeof m.scissor);
-    m.has_viewport = s.has_viewport, m.has_scissor = s.has_scissor;
+    State& s = *g_state;
+    std::memcpy(m.uniforms, s.uniforms[0], sizeof m.uniforms);
+    s.rebound = 0;
     m.epoch = *g_upload_epoch, m.a0 = c.a[0];
 }
 
@@ -813,17 +808,12 @@ bool merge_continues(VkCommandBuffer cb, const Targets& t, const Prepared& prep,
         c.i[3] > 1 || (indexed && c.a[0] != m.a0) || m.epoch != *g_upload_epoch)
         return false;
     const State& s = *g_state;
+    uint64_t blocks = 0;
     for (uint32_t j = 0; j < m.nb; j++) {
         if (uint64_t(m.n + 1) * m.range[j] > 0x10000) return false;  // maxUniformBufferRange
-        m.uniforms[0][m.bank[j]] = s.uniforms[0][m.bank[j]];
+        blocks |= 1ull << m.bank[j];
     }
-    if (std::memcmp(m.uniforms, s.uniforms, sizeof m.uniforms) != 0 ||
-        std::memcmp(m.storage, s.storage, sizeof m.storage) != 0 ||
-        std::memcmp(m.vertex_buffers, s.vertex_buffers, sizeof m.vertex_buffers) != 0 ||
-        std::memcmp(m.viewport, s.viewport, sizeof m.viewport) != 0 ||
-        std::memcmp(m.scissor, s.scissor, sizeof m.scissor) != 0 || m.has_viewport != s.has_viewport ||
-        m.has_scissor != s.has_scissor)
-        return false;
+    if (s.rebound & ~blocks) return false;
     for (uint32_t j = 0; j < m.nb; j++)
         if (!merge_source(m, j, s.uniforms[0][m.bank[j]])) return false;
     if (m.epoch != *g_upload_epoch) return false;  // a late write-back
@@ -912,7 +902,7 @@ bool merge_extends(VkCommandBuffer cb, const Targets& t, const Prepared& prep, b
         m.nb = nb;
         m.n = 0;  // the first draw's blocks, as the snapshot taken with it has them
         for (uint32_t j = 0; j < nb; j++)
-            if (!merge_source(m, j, m.uniforms[0][m.bank[j]])) return m.n = 1, why(15);
+            if (!merge_source(m, j, m.uniforms[m.bank[j]])) return m.n = 1, why(15);
         m.n = 1;
     } else {
         for (uint32_t k = 0; k < rs.noff; k++)
@@ -996,7 +986,7 @@ GpuImage* sampled_bound_depth(const Targets& tt) {
     GpuImage* d = tt.depth && !(*g_state).depth.depth_write ? image_of(tt.depth) : nullptr;
     if (d)
         for (const ResolvedTexture& r : (*g_textures).resolved)
-            if (r.texture && image_of(r.texture) == d) return d;
+            if (r.texture && image_of(r.texture, r.object) == d) return d;
     return nullptr;
 }
 
@@ -1238,7 +1228,7 @@ bool draw(VkCommandBuffer cb, const Targets& t, uint32_t mode, bool indexed, con
         GpuImage* dimg = image_of(t.depth);
         if (!dimg) return t;
         for (const ResolvedTexture& r : (*g_textures).resolved)
-            if (r.texture && image_of(r.texture) == dimg) {
+            if (r.texture && image_of(r.texture, r.object) == dimg) {
                 static uint64_t n = 0;
                 if (n++ == 0) log("nvn: a pass samples its own unused depth image: drawn without it (#50)");
                 detached = t, detached.depth = 0;
@@ -1550,8 +1540,8 @@ bool draw(VkCommandBuffer cb, const Targets& t, uint32_t mode, bool indexed, con
         for (size_t k = 0; k < dt.resolved.size(); k++) {
             const ResolvedTexture& r = dt.resolved[k];
             if (r.texture) {
-                Texture* tx = get<Texture>(r.texture);
-                GpuImage* img = tx ? image_of(r.texture) : nullptr;
+                Texture* tx = r.object ? r.object : get<Texture>(r.texture);
+                GpuImage* img = tx ? image_of(r.texture, tx) : nullptr;
                 if (!tx || !img) {
                     prep.valid = false;
                     break;
