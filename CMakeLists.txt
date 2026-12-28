@@ -498,6 +498,8 @@ if(NX_TESTS AND NOT ANDROID)
         target_link_libraries(memguard_test PRIVATE psapi)
         add_test(NAME memguard COMMAND memguard_test)
     endif()
+    add_executable(memguard_rule_test tests/memguard_rule_test.cpp)
+    add_test(NAME memguard_rule COMMAND memguard_rule_test)
     add_executable(write_watch_test tests/write_watch_test.cpp runtime/src/write_watch.cpp)
     target_include_directories(write_watch_test PRIVATE runtime/src)
     target_compile_definitions(write_watch_test PRIVATE _CRT_SECURE_NO_WARNINGS)  # as the game: getenv
