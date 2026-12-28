@@ -8,6 +8,8 @@
 //
 //   main.cpp         SDL3 window, Dear ImGui (SDL_Renderer backend), fonts and the frame loop
 //   pages.cpp        the pages: welcome, prepare, preparing, files, install, build, done, home, settings
+//   library.cpp      the pages of what the game folder holds: mods, saves, add-ons
+//   rows.cpp         the rows, buttons and small marks the pages are made of
 //   files.cpp        paths, launcher.ini, checks of the chosen files and of build folders, prerequisites
 //   prepare_job.cpp  the preparation of the game folder and the probe of the picks on their threads, its tools
 //   pipeline.cpp     the setup as a child process (stages, progress, cancel) and starting the game
@@ -38,10 +40,10 @@ void pages_init(SDL_Window* window, bool discord_join = false);  // discord_join
 // One frame of the current page inside an ImGui frame; false once the launcher should exit (the game started).
 // fonts.icons: Lucide (nullptr: the drawn ones).
 bool pages_draw(float scale, const nx::ui::ThemeFonts& fonts);
-void pages_drop(const std::string& path, float x, float y);  // a file dropped on the window, at x, y
+void pages_drop(const std::string& path);  // a file dropped on the window
 void pages_key(int scancode);                                // a key pressed (SDL scancode): a binding being set takes it
-void pages_drag(bool over, float x, float y);                // files dragged over the window (or no longer)
 void pages_close_requested();                                // the window's close button (asks first while it builds)
+bool pages_closing();                                        // that was accepted: the launcher ends
 bool pages_busy();                                           // something animates: draw at full rate
 float pages_user_scale();  // launcher.ui_scale's factor, on every page: a tab switch rebuilds no fonts
 
@@ -65,6 +67,7 @@ bool path_within(const std::string& path, const std::string& dir);       // path
 // A folder holding other things than a game folder's (no game.ini, .import/ or exefs/): the preparation refuses it.
 bool dir_has_other_things(const std::string& path);
 bool is_file(const std::string& path);
+bool can_write(const std::string& folder);  // asked on Android only: a card's top folder is not the app's
 bool is_dir(const std::string& path);
 
 // ---- the player's files (files.cpp) ---------------------------------------------------------------------------
@@ -101,7 +104,7 @@ struct Found {
 // top of the home folder, the folders of `near` (files or folders) and, for extractions, the emulators' dump folders
 // (yuzu, Eden and their forks: dump/01006F8002326000); each checked, the usable ones first.
 std::vector<Found> search_files(Kind kind, const std::vector<std::string>& near);
-std::string short_dir(const std::string& path);  // the file's (folder's) parent, the home folder shown as "~"
+std::string short_path(const std::string& path);  // the home folder shown as "~"
 
 // ---- builds (files.cpp) ---------------------------------------------------------------------------------------
 

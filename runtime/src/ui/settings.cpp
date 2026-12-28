@@ -39,7 +39,7 @@
 #include <vector>
 
 #include "imgui.h"
-#include "imgui_internal.h"  // ClearActiveID: a drag that scrolls is not a tap (drag_scroll)
+#include "imgui_internal.h"
 
 #include <nx/runtime.h>
 
@@ -181,7 +181,6 @@ std::string g_toast;
 double g_toast_until = 0;
 bool g_restart_note = false;
 UserInfo g_switch_to;  // "Play now" asks the quit popup to switch to this player instead (users.h)
-void drag_scroll(bool horizontal = false);  // below: a finger dragged over a list scrolls it
 void section(const char* key);
 
 void toast(const std::string& text) {
@@ -435,9 +434,7 @@ void combo_control(const std::string& cur, const Choices& choices, float width,
     }
     std::vector<std::string> labels;
     for (auto& [v, t] : choices) labels.push_back(t);
-    // a long list (the resolutions) scrolls under the finger too
-    const int k = hz_choice_list("##list", ImVec2(std::max(p.x + width, g_card_right), p.y + h), labels, cur_idx, g_scale, g_fonts,
-                                 [] { drag_scroll(); });
+    const int k = hz_choice_list("##list", ImVec2(std::max(p.x + width, g_card_right), p.y + h), labels, cur_idx, g_scale, g_fonts);
     if (k >= 0) pick(choices[size_t(k)].first);
 }
 
@@ -483,13 +480,9 @@ void toggle(const std::string& key, bool fallback, float width = 0) {
     }
 }
 
-bool g_slider_held = false;  // a slider under the finger this frame: it takes the drag, the page does not scroll
-
-
 bool slider_control(int& v, int lo, int hi, const char* fmt, float width) {
     const bool changed = hz_slider("##s", v, lo, hi, fmt, width, !g_dpad_moved, g_scale);
     page_nav_item();
-    g_slider_held |= ImGui::IsItemActive();
     return changed;
 }
 
@@ -573,7 +566,7 @@ void touch_layout_editor() {
     const ImVec2 p0 = ImGui::GetCursorScreenPos();
     ImGui::InvisibleButton("##touch_layout", ImVec2(w, h));
     const bool active = ImGui::IsItemActive();
-    g_slider_held |= active;  // the drag moves a button, not the page
+    if (active) hz_take_drag();  // it moves a button
     static int dragging = -1;
     size_t n = 0;
     const plat::TouchButton* b = plat::touch_buttons(n, aspect);
@@ -637,28 +630,6 @@ void touch_layout_editor() {
 bool ptbr_installed() {
     std::error_code ec;
     return fs::is_directory(fs::u8path(plat::data_root() + "/mods/ptbr/romfs"), ec);
-}
-
-std::tm local_tm_from_unix(int64_t t) {
-    time_t tt = time_t(t);
-    std::tm tm{};
-#if defined(_WIN32)
-    localtime_s(&tm, &tt);
-#else
-    localtime_r(&tt, &tm);
-#endif
-    return tm;
-}
-
-int days_in_month(int year, int month) {
-    static const int kDays[] = {31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31};
-    month = std::clamp(month, 1, 12);
-    int d = kDays[month - 1];
-    if (month == 2) {
-        const bool leap = (year % 4 == 0 && year % 100 != 0) || (year % 400 == 0);
-        if (leap) d = 29;
-    }
-    return d;
 }
 
 // The numbers lo..hi as a value, not tied to config.ini (the time-travel date and time): < and > step it, a click or A
@@ -752,7 +723,7 @@ void page_game() {
         } else if (name == "time_date") {
             const uint64_t gen = config_generation();
             if (s_time_fields_gen != gen) {
-                const std::tm tm = local_tm_from_unix(game_clock_unix_seconds());
+                const std::tm tm = local_time(std::time_t(game_clock_unix_seconds()));
                 s_year = tm.tm_year + 1900;
                 s_month = tm.tm_mon + 1;
                 s_day = tm.tm_mday;
@@ -781,7 +752,7 @@ void page_game() {
                 if (changed) store_custom_game_time(s_year, s_month, s_day, s_hour, s_minute);
             });
         } else if (name == "time_now") {
-            const std::tm now_tm = local_tm_from_unix(game_clock_unix_seconds());
+            const std::tm now_tm = local_time(std::time_t(game_clock_unix_seconds()));
             char when[64];
             std::snprintf(when, sizeof when, "%04d-%02d-%02d %02d:%02d", now_tm.tm_year + 1900, now_tm.tm_mon + 1,
                           now_tm.tm_mday, now_tm.tm_hour, now_tm.tm_min);
@@ -1013,7 +984,7 @@ void page_fix_link() {
 
 // The live Rustendo server, or with "Custom server" on: the website (browser sign-in) and the game servers' address.
 void rustendo_server_rows() {
-    row("online.rustendo.custom", tr("online.rustendo.custom.desc"), [&](float w) {
+    row("online.rustendo.custom", nullptr, [&](float w) {
         toggle("online.rustendo.custom", false, w);
     });
     if (config_get("online.rustendo.custom", "0") != "1") return;
@@ -1147,10 +1118,10 @@ void page_online() {
             };
             text_row("online.room", tr("online.room.desc"), 0);
             if (!config_get("online.room").empty()) {
-                text_row("online.room_port", tr("online.room_port.desc"), ImGuiInputTextFlags_CharsDecimal,
+                text_row("online.room_port", nullptr, ImGuiInputTextFlags_CharsDecimal,
                          std::to_string(kRoomDefaultPort).c_str());
                 text_row("online.room_name", tr("online.room_name.desc"), 0);
-                text_row("online.room_password", tr("online.room_password.desc"), ImGuiInputTextFlags_Password);
+                text_row("online.room_password", nullptr, ImGuiInputTextFlags_Password);
                 // Whether this game is in the room, and the button to join or leave it. Both wait for the end of a
                 // local play session: its link and sockets stay on the network it started on (ldn_link.cpp,
                 // hle_vsock.cpp).
@@ -1807,24 +1778,6 @@ void page_mods() {
 
 // Android without a controller: the screen is used by touch, so no keyboard keys are shown (the footer's hints, the
 // PgUp / PgDn page buttons, "(Esc)" on the resume button); with a controller its buttons are.
-// A finger dragged over a list scrolls it, as on any phone (ImGui alone scrolls with a wheel or the bar, so on a touch
-// screen the rows below the first screenful could not be reached). Past a few pixels the press is no longer a tap:
-// the item under the finger lets go, so lifting it does not press a button or open a list. Phones only (Android, iOS).
-void drag_scroll(bool horizontal) {
-#if defined(__ANDROID__) || NX_IOS
-    if (!ImGui::IsMouseDown(ImGuiMouseButton_Left) || g_slider_held) return;
-    if (!ImGui::IsWindowHovered(ImGuiHoveredFlags_ChildWindows | ImGuiHoveredFlags_AllowWhenBlockedByActiveItem)) return;
-    const ImVec2 d = ImGui::GetMouseDragDelta(ImGuiMouseButton_Left, 12.0f * g_scale);
-    if (horizontal ? d.x == 0 : d.y == 0) return;
-    ImGuiIO& io = ImGui::GetIO();
-    if (ImGui::GetActiveID() != 0) ImGui::ClearActiveID();
-    if (horizontal) ImGui::SetScrollX(ImGui::GetScrollX() - io.MouseDelta.x);
-    else ImGui::SetScrollY(ImGui::GetScrollY() - io.MouseDelta.y);
-#else
-    (void)horizontal;
-#endif
-}
-
 bool touch_only() {
 #if defined(__ANDROID__)
     return plat::controller_kind().empty();
@@ -1846,15 +1799,6 @@ NavNames nav_names() {
     if (k == "playstation5") return {"L1 / R1", "D-Pad", "X", "O", "Create"};
     if (k == "xbox") return {"LB / RB", "D-Pad", "A", "B", "View"};
     return {"L / R", "D-Pad", "A", "B", "−"};
-}
-
-// What A does in this language: nav.hint's word after "A" ("A  Select" in English), else "OK".
-std::string choose_label() {
-    const std::string h = tr("nav.hint");
-    const size_t at = h.find("    A  ");
-    if (at == std::string::npos) return "OK";
-    const size_t from = at + 7, to = h.find("    ", from);
-    return h.substr(from, to == std::string::npos ? std::string::npos : to - from);
 }
 
 bool g_quit_confirm = false;
@@ -1933,7 +1877,6 @@ bool settings_draw(float scale, const ThemeFonts& fonts, float opening) {
                  ImGui::IsKeyPressed(ImGuiKey_PageDown, false))
             g_page = page_after(g_page, 1);
     }
-    g_slider_held = false;  // set again by a slider still held (slider)
     // The game dimmed, the card over it sliding into place as the screen opens. On a wide screen the card keeps the
     // reference's 16:9.
     ImGui::GetBackgroundDrawList()->AddRectFilled(ImVec2(0, 0), ds, rgb(20, 40, 60, 140));
@@ -2043,7 +1986,7 @@ bool settings_draw(float scale, const ThemeFonts& fonts, float opening) {
         // Tests: NX_UI_SCROLL=<0..1> scrolls the page that far down (headless dumps show the rows further down).
         if (static const char* sc = std::getenv("NX_UI_SCROLL"); sc && ImGui::GetScrollMaxY() > 0)
             ImGui::SetScrollY(float(std::atof(sc)) * ImGui::GetScrollMaxY());
-        drag_scroll();
+        hz_drag_scroll(false, g_scale);
         if (fonts.large) ImGui::SetWindowFontScale(1.0f), ImGui::PopFont();
         ImGui::EndChild();
     }

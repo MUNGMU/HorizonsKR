@@ -19,7 +19,7 @@ bool prepare_built();
 // NX_LAUNCHER_ZIG and NX_LAUNCHER_SHADER_TOOL (tests) name others.
 struct PrepareTools {
     std::string zig, shader_tool;
-    std::string problem;  // English: what is wrong with them ("" when both are there and zig is whole)
+    std::string problem;  // English: what is wrong with them ("" when both are there)
 };
 const PrepareTools& prepare_tools(bool recheck = false);
 
@@ -59,7 +59,13 @@ struct PrepareArgs {
 };
 bool prepare_start(const PrepareArgs& a, std::string& error);
 void prepare_cancel();
-void prepare_shutdown();  // at exit: the preparation cancelled and waited for, the probe too
+bool prepare_cancelled();  // since the last start
+// Android: prepare_start() only asks for the service that keeps the phone awake (android.h prepare_begin); the service
+// unpacks zig's lib folder and then calls this. `error`: why it could not.
+void prepare_run(const std::string& error, const std::string& zig_lib, const std::string& cache);
+// Android: a preparation that finished with nobody looking, its game folder; "" when none. Forgets it.
+std::string prepare_unseen();
+void prepare_shutdown();  // at exit: the preparation cancelled and waited for (Android: it goes on), the probe too
 
 enum PrepareStage { kPrepIdle, kPrepCheck, kPrepExeFS, kPrepRecompile, kPrepShaders, kPrepPacks, kPrepCompile,
                     kPrepFinish, kPrepDone };
@@ -77,8 +83,9 @@ struct PrepareState {
 };
 PrepareState prepare_state();  // polls the job: call once a frame while it shows
 bool prepare_running();
+bool prepare_waiting();  // Android: asked for, and the service has not called prepare_run() yet
 // The log lines from index `from` on, appended to `out` (also written to prepare_log_path()).
 void prepare_lines(size_t from, std::vector<std::string>& out);
-std::string prepare_log_path();  // prepare.log beside launcher.ini
+std::string prepare_log_path();  // prepare.log beside launcher.ini; Android: where USB reaches it
 
 }  // namespace launcher

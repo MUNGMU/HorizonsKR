@@ -19,6 +19,13 @@
 #include "inputs.h"
 #include "ui/i18n.h"
 #include "library_level.h"
+#if defined(__ANDROID__)
+#include <dlfcn.h>
+#include <unistd.h>
+
+#include "android.h"
+#include "game_folder.h"
+#endif
 
 namespace launcher {
 
@@ -269,6 +276,14 @@ bool path_within(const std::string& path, const std::string& dir) {
     return !rel.empty() && *rel.begin() != "..";  // "." when they are the same
 }
 
+bool can_write([[maybe_unused]] const std::string& folder) {
+#if defined(__ANDROID__)
+    return access(folder.c_str(), W_OK) == 0;
+#else
+    return true;
+#endif
+}
+
 bool dir_has_other_things(const std::string& path) {
     std::error_code ec;
     const fs::path d = u8(path);
@@ -335,11 +350,11 @@ bool classify_file(const std::string& path, Kind& kind) {
     return false;
 }
 
-std::string short_dir(const std::string& path) {
-    std::string d = parent_dir(path), h = home();
-    if (!h.empty() && d.compare(0, h.size(), h) == 0 && (d.size() == h.size() || d[h.size()] == '/' || d[h.size()] == '\\'))
-        return "~" + d.substr(h.size());
-    return d;
+std::string short_path(const std::string& path) {
+    const std::string h = home();
+    if (!h.empty() && path.compare(0, h.size(), h) == 0 && (path.size() == h.size() || path[h.size()] == '/' || path[h.size()] == '\\'))
+        return "~" + path.substr(h.size());
+    return path;
 }
 
 namespace {
@@ -376,6 +391,10 @@ std::vector<Found> search_files(Kind kind, const std::vector<std::string>& near)
     if (kind == Kind::Extract)
         for (const fs::path& d : emulator_dump_dirs()) root(d, 2);
     root(h, 1);
+#if defined(__ANDROID__)
+    for (const std::string& own : app_folders()) root(u8(own), 2);
+    if (const char* card = "/storage/emulated/0"; can_read(card)) root(card, 2);
+#endif
     std::vector<fs::path> files;  // the folders (a game folder, an extraction) to check
     for (const auto& [r, depth] : roots) {
         int budget = 20000;  // entries per folder: a huge Downloads folder costs a moment, never a hang
@@ -394,6 +413,11 @@ std::vector<Found> search_files(Kind kind, const std::vector<std::string>& near)
             }
         }
     }
+#if defined(__ANDROID__)
+    if (kind == Kind::Game)  // the app's own folder can be the game's (tools/android/push_android.sh)
+        for (const std::string& own : app_folders())
+            if (!android_game_library(u8(own)).empty()) files.push_back(u8(own));
+#endif
     std::vector<Found> out;
     std::vector<fs::path> seen;
     for (const fs::path& p : files) {
@@ -401,6 +425,12 @@ std::vector<Found> search_files(Kind kind, const std::vector<std::string>& near)
         fs::path c = fs::weakly_canonical(p, ec);
         if (std::find(seen.begin(), seen.end(), c) != seen.end()) continue;
         seen.push_back(c);
+#if defined(__ANDROID__)
+        if (kind == Kind::Game && !android_game_library(p).empty()) {
+            out.push_back({s, kind, {Status::Ok}});  // to play, as find_build() has it: no game.ini needed
+            continue;
+        }
+#endif
         out.push_back({s, kind, check_file(kind, s)});
         if (out.size() >= 40) break;
     }
@@ -451,6 +481,10 @@ BuildContents build_contents(const std::string& data) {
 // The folder the launcher's executable is in (SDL names Contents/Resources inside ProjectHorizons.app; the player and the
 // libraries are in Contents/MacOS with it).
 std::string own_dir() {
+#if defined(__ANDROID__)  // the app's native libraries: the player, the compiler and this one
+    Dl_info me{};
+    return dladdr(reinterpret_cast<void*>(&own_dir), &me) && me.dli_fname ? parent_dir(me.dli_fname) + "/" : "";
+#endif
     const char* base = SDL_GetBasePath();
     if (!base) return "";
     std::string dir = base;
@@ -464,6 +498,8 @@ std::string own_dir() {
 std::string player_beside() {
 #if defined(_WIN32)
     const char* names[] = {"acnh.exe", "acnh_compat.exe"};
+#elif defined(__ANDROID__)
+    const char* names[] = {"libacnh.so", "libacnh.so"};
 #else
     const char* names[] = {"acnh", "acnh_compat"};
 #endif
@@ -482,6 +518,8 @@ fs::path game_library(const fs::path& f) {
     return f / "game" / "windows-x64" / "acnh_game.dll";
 #elif defined(__APPLE__)
     return f / "game" / "macos-arm64" / "libacnh_game.dylib";
+#elif defined(__ANDROID__)
+    return android_game_library(f);
 #else
     return f / "game" / "linux-x64" / "libacnh_game.so";
 #endif
@@ -503,6 +541,9 @@ const char* find_build(const std::string& folder, Build& out) {
     // A prepared game folder, played by the player beside the launcher: nothing to build.
     if (std::string player = player_beside(); !player.empty() && is_dir(folder)) {
         std::error_code ec;
+#if defined(__ANDROID__)
+        if (!game_library(f).empty()) return out = {player, str(fs::absolute(f, ec))}, "";
+#endif
         if (!prepared_folder(folder)) return "launcher.err.game_unprepared";
         if (!fs::is_regular_file(game_library(f), ec)) return "launcher.reason.no_game_lib";
         // built for a newer CPU than this one (prepared on another computer): the player would stop at once. A CPU

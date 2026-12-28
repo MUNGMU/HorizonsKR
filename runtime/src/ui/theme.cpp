@@ -450,7 +450,12 @@ ThemeFonts theme_build_fonts(float scale, const std::string& user_font) {
     // language lists (日本語, 한국어, 中文).
     int cjk_index = 0;
     std::string latin = find_font(false, user_font), cover = find_cover_font(latin);
+#if defined(__ANDROID__)
+    // Reading a phone's CJK face (26 MB) takes 0.2 s, and the embedded one has the languages' names.
+    std::string extra = cjk ? find_cjk_font(lang, user_font, &cjk_index) : std::string();
+#else
     std::string extra = find_cjk_font(lang, user_font, &cjk_index);
+#endif
     bool embed = extra.empty();  // no system face stb can draw; the Noto subset compiled into the app
     static ImVector<ImWchar> ranges;  // Latin + Latin-1/Extended + Cyrillic + general punctuation + arrows/dashes
     ranges.clear();
@@ -492,7 +497,6 @@ ThemeFonts theme_build_fonts(float scale, const std::string& user_font) {
     build_cjk_ranges(true);
     auto add = [&](float px, const Embedded& own) -> ImFont* {
         ImFontConfig cfg;
-        cfg.OversampleH = 2;
         ImFont* f = nullptr;
         if (own.data) {
             cfg.FontDataOwnedByAtlas = false;  // static data: the atlas only reads it
@@ -511,7 +515,6 @@ ThemeFonts theme_build_fonts(float scale, const std::string& user_font) {
         if (f && own.data && g_embedded_body.data && own.data != g_embedded_body.data) {
             ImFontConfig m;
             m.MergeMode = true;
-            m.OversampleH = 2;
             m.FontDataOwnedByAtlas = false;
             io.Fonts->AddFontFromMemoryTTF(const_cast<void*>(g_embedded_body.data), g_embedded_body.size, px, &m,
                                            ranges.Data);
@@ -521,7 +524,6 @@ ThemeFonts theme_build_fonts(float scale, const std::string& user_font) {
         if (f && (own.data || !latin.empty()) && !under.empty()) {
             ImFontConfig m;
             m.MergeMode = true;
-            m.OversampleH = 2;
             io.Fonts->AddFontFromFileTTF(under.c_str(), px, &m, ranges.Data);
         }
         auto merge_embedded = [&] {
@@ -558,7 +560,6 @@ ThemeFonts theme_build_fonts(float scale, const std::string& user_font) {
         static const ImWchar pua[] = {0xe000, 0xf8ff, 0};
         ImFontConfig cfg;
         cfg.FontDataOwnedByAtlas = false;
-        cfg.OversampleH = 2;
         return io.Fonts->AddFontFromMemoryTTF(const_cast<void*>(g_embedded_icons.data), g_embedded_icons.size,
                                               std::round(56.0f * scale), &cfg, pua);
     };
@@ -573,7 +574,6 @@ ThemeFonts theme_build_fonts(float scale, const std::string& user_font) {
         static const ImWchar letters[] = {'H', 'H', 'i', 'i', 'n', 'o', 'r', 's', 'z', 'z', 0};
         ImFontConfig cfg;
         cfg.FontDataOwnedByAtlas = false;
-        cfg.OversampleH = 2;
         f.wordmark = io.Fonts->AddFontFromMemoryTTF(const_cast<void*>(g_embedded_title.data), g_embedded_title.size,
                                                     std::round(77.0f * scale), &cfg, letters);
     };
@@ -596,7 +596,7 @@ ThemeFonts theme_build_fonts(float scale, const std::string& user_font) {
         fonts.title = add(std::round(30.0f * scale), g_embedded_title);
         fonts.icons = add_icons();
         add_horizons(fonts);
-    } else if (embed) {
+    } else if (cjk && embed) {
         THEME_LOG("ui: no system CJK font stb can draw: the embedded Noto subset (%d bytes)", kUiCjkTtfSize);
     }
     if (!built()) {
@@ -993,6 +993,24 @@ void capsule(ImDrawList* dl, ImVec2 a, ImVec2 b, ImU32 col) { dl->AddRectFilled(
 
 }  // namespace
 
+// The header's pale capsules: the reference's, at the same fraction of the card's width, their sizes in design pixels.
+// They drift right, the pattern repeating every half width (the reference's right half as it is, again on the left).
+void hz_clouds(ImDrawList* dl, ImVec2 a, ImVec2 b, float scale) {
+    static const float kCaps[][3] = {{0.4704f, 120.0f, 22.7f}, {0.5860f, 93.3f, 110.7f}, {0.6640f, 100.0f, 53.3f},
+                                     {0.8065f, 104.7f, 21.3f}, {0.8978f, 100.0f, 130.7f}, {0.5000f, 66.7f, 137.3f}};
+    const float w = b.x - a.x, h = 40.7f * scale, period = w * 0.5f;
+    const float drift = std::fmod(float(ImGui::GetTime()) * kHzCloudSpeed * scale, period);
+    dl->PushClipRect(a, b, true);
+    for (const auto& c : kCaps) {
+        const float cy = a.y + c[2] * scale;
+        if (cy + h * 0.5f > b.y - 4.0f * scale) continue;  // a short card: only the ones that fit in its header
+        const float x0 = std::fmod(c[0] * w + drift, period) + a.x;
+        for (float x = x0 - period; x < b.x; x += period)
+            capsule(dl, ImVec2(x, cy - h * 0.5f), ImVec2(x + c[1] * scale, cy + h * 0.5f), kHzCapsule);
+    }
+    dl->PopClipRect();
+}
+
 HzRect hz_card(ImDrawList* dl, ImVec2 a, ImVec2 b, float header_h, float scale, bool framed) {
     const float rim = framed ? 8.0f * scale : 0, r_out = framed ? 31.3f * scale : 0, r_in = framed ? r_out - rim : 0;
     const HzRect in{ImVec2(a.x + rim, a.y + rim), ImVec2(b.x - rim, b.y - rim)};
@@ -1010,21 +1028,7 @@ HzRect hz_card(ImDrawList* dl, ImVec2 a, ImVec2 b, float header_h, float scale, 
         if (x <= ua.x) break;
     }
     dl->PathFillConcave(kHzHeader);
-    // Its pale capsules: the reference's, at the same fraction of the card's width, their sizes in design pixels. They
-    // drift right, the pattern repeating every half width (the reference's right half as it is, again on the left).
-    static const float kCaps[][3] = {{0.4704f, 120.0f, 22.7f}, {0.5860f, 93.3f, 110.7f}, {0.6640f, 100.0f, 53.3f},
-                                     {0.8065f, 104.7f, 21.3f}, {0.8978f, 100.0f, 130.7f}, {0.5000f, 66.7f, 137.3f}};
-    const float w = in.max.x - in.min.x, h = 40.7f * scale, period = w * 0.5f;
-    const float drift = std::fmod(float(ImGui::GetTime()) * kHzCloudSpeed * scale, period);
-    dl->PushClipRect(in.min, ImVec2(in.max.x, edge), true);
-    for (const auto& c : kCaps) {
-        const float cy = in.min.y + c[2] * scale;
-        if (cy + h * 0.5f > edge - 4.0f * scale) continue;  // a short card: only the ones that fit in its header
-        const float x0 = std::fmod(c[0] * w + drift, period) + in.min.x;
-        for (float x = x0 - period; x < in.max.x; x += period)
-            capsule(dl, ImVec2(x, cy - h * 0.5f), ImVec2(x + c[1] * scale, cy + h * 0.5f), kHzCapsule);
-    }
-    dl->PopClipRect();
+    hz_clouds(dl, in.min, ImVec2(in.max.x, edge), scale);
     if (!framed) return in;
     // The rim: a ring whose colour follows the direction it faces, its two edges antialiased as ImGui does (the solid
     // part half a pixel in, a fringe fading over one pixel).
@@ -1137,7 +1141,7 @@ int hz_tabs(ImVec2 left, int count, int selected, const int* icons, const char* 
             t = theme_hover(k != selected);
             ImGui::PopID();
         }
-        if (k == selected) hz_icon(dl, icons[k], c, 64.0f * scale, kHzTabSel);
+        if (k == selected) hz_icon(dl, icons[k], c, 49.0f * scale, kHzTabSel);
         else hz_icon(dl, icons[k], c, 42.67f * scale, theme_mix(kHzTabOff, kHzTabSel, 0.45f * t));
     }
     if (selected >= 0 && selected < count && name && *name) {  // the open page's name in a blue pill above its tab
@@ -1162,6 +1166,25 @@ int hz_tabs(ImVec2 left, int count, int selected, const int* icons, const char* 
 bool hz_nav_driving() {
     const ImGuiContext& g = *ImGui::GetCurrentContext();
     return g.NavCursorVisible && g.NavHighlightItemUnderNav;
+}
+
+static int g_drag_taken = -1;  // the frame
+void hz_take_drag() { g_drag_taken = ImGui::GetFrameCount(); }
+
+// As on any phone (ImGui alone scrolls with a wheel or the bar, so on a touch screen the rows below the first screenful
+// could not be reached). Past a few pixels the press is no longer a tap: the item under the finger lets go, so lifting
+// it does not press a button or open a list.
+void hz_drag_scroll([[maybe_unused]] bool horizontal, [[maybe_unused]] float scale) {
+#if defined(__ANDROID__) || NX_IOS || defined(NX_LAUNCHER_PHONE)
+    if (!ImGui::IsMouseDown(ImGuiMouseButton_Left) || g_drag_taken == ImGui::GetFrameCount()) return;
+    if (!ImGui::IsWindowHovered(ImGuiHoveredFlags_ChildWindows | ImGuiHoveredFlags_AllowWhenBlockedByActiveItem)) return;
+    const ImVec2 d = ImGui::GetMouseDragDelta(ImGuiMouseButton_Left, 12.0f * scale);
+    if (horizontal ? d.x == 0 : d.y == 0) return;
+    if (ImGui::GetActiveID() != 0) ImGui::ClearActiveID();
+    const ImVec2 by = ImGui::GetIO().MouseDelta;
+    if (horizontal) ImGui::SetScrollX(ImGui::GetScrollX() - by.x);
+    else ImGui::SetScrollY(ImGui::GetScrollY() - by.y);
+#endif
 }
 
 int hz_value_step(bool pad) {
@@ -1194,7 +1217,8 @@ void hz_switch(ImDrawList* dl, ImVec2 a, ImVec2 b, bool on, float scale) {
 bool hz_slider(const char* id, int& v, int lo, int hi, const std::function<std::string(int)>& text, float width, bool pad,
                float scale) {
     const float h = ImGui::GetFrameHeight();
-    const float text_w = std::max(ImGui::CalcTextSize(text(lo).c_str()).x, ImGui::CalcTextSize(text(hi).c_str()).x);
+    const float up = g_hz_touch ? 1.2f : 1.0f;
+    const float text_w = up * std::max(ImGui::CalcTextSize(text(lo).c_str()).x, ImGui::CalcTextSize(text(hi).c_str()).x);
     const ImVec2 p = ImGui::GetCursorScreenPos();
     ImGui::PushStyleColor(ImGuiCol_NavCursor, ImVec4(0, 0, 0, 0));
     ImGui::InvisibleButton(id, ImVec2(width, h), ImGuiButtonFlags_EnableNav);
@@ -1204,6 +1228,7 @@ bool hz_slider(const char* id, int& v, int lo, int hi, const std::function<std::
     const float knob = 13.0f * scale, track_h = 10.0f * scale, cy = p.y + h * 0.5f;
     const float x0 = p.x + knob, x1 = p.x + width - text_w - 16.0f * scale - knob;
     const int before = v;
+    if (ImGui::IsItemActive()) hz_take_drag();
     if (ImGui::IsItemActive() && ImGui::IsMouseDown(ImGuiMouseButton_Left) && x1 > x0) {
         const float f = std::clamp((ImGui::GetIO().MousePos.x - x0) / (x1 - x0), 0.0f, 1.0f);
         v = lo + int(std::lround(f * float(hi - lo)));
@@ -1220,7 +1245,8 @@ bool hz_slider(const char* id, int& v, int lo, int hi, const std::function<std::
     dl->AddCircleFilled(ImVec2(kx, cy), knob - kKnobInset * scale, kHzStrip, 32);
     const std::string shown = text(v);
     const ImVec2 ts = ImGui::CalcTextSize(shown.c_str());
-    dl->AddText(ImVec2(p.x + width - ts.x, cy - ts.y * 0.5f), ImGui::GetColorU32(ImGuiCol_Text), shown.c_str());
+    dl->AddText(ImGui::GetFont(), ImGui::GetFontSize() * up, ImVec2(p.x + width - ts.x * up, cy - ts.y * up * 0.5f),
+                ImGui::GetColorU32(ImGuiCol_Text), shown.c_str());
     return v != before;
 }
 
@@ -1367,9 +1393,15 @@ void hz_dashes(ImDrawList* dl, ImVec2 p, float w, float scale) {
         dl->AddRectFilled(ImVec2(x, p.y - th * 0.5f), ImVec2(x + dash, p.y + th * 0.5f), kHzDash, th * 0.5f);
 }
 
+float hz_value_size(const ThemeFonts& fonts) {
+    return (fonts.large ? fonts.large : ImGui::GetFont())->FontSize * ImGui::GetIO().FontGlobalScale * (g_hz_touch ? 0.545f : 0.94f);
+}
+
 std::string hz_fit_value(std::string text, float room, const ThemeFonts& fonts) {
-    ImFont* f = fonts.large ? fonts.large : ImGui::GetFont();
-    const float fs = f->FontSize * ImGui::GetIO().FontGlobalScale * 0.94f;  // hz_value's
+    return hz_fit_text(std::move(text), room, fonts.large ? fonts.large : ImGui::GetFont(), hz_value_size(fonts));
+}
+
+std::string hz_fit_text(std::string text, float room, ImFont* f, float fs) {
     if (room <= 0 || f->CalcTextSizeA(fs, FLT_MAX, 0, text.c_str()).x <= room) return text;
     while (!text.empty() && f->CalcTextSizeA(fs, FLT_MAX, 0, (text + "…").c_str()).x > room) {
         text.pop_back();
@@ -1383,7 +1415,7 @@ int hz_value(ImVec2 p, float width, float h, const char* text, ImU32 col, bool a
              float* used) {
     ImDrawList* dl = ImGui::GetWindowDrawList();
     ImFont* f = fonts.large ? fonts.large : ImGui::GetFont();
-    const float fs = f->FontSize * ImGui::GetIO().FontGlobalScale * 0.94f, chev = 22.0f * scale;
+    const float fs = hz_value_size(fonts), chev = 22.0f * scale;
     const ImVec2 ts = f->CalcTextSizeA(fs, FLT_MAX, 0, text);
     const float right = p.x + width - (arrows ? chev : 0), cy = p.y + h * 0.5f;
     const float x = std::max(p.x + (arrows ? chev : 0), right - ts.x);
@@ -1406,7 +1438,7 @@ int hz_value(ImVec2 p, float width, float h, const char* text, ImU32 col, bool a
 }
 
 int hz_choice_list(const char* id, ImVec2 anchor, const std::vector<std::string>& labels, int current, float scale,
-                   const ThemeFonts& fonts, void (*inside)()) {
+                   const ThemeFonts& fonts) {
     // From the game's MsgWinSelWin / LSelWinFukidashiBtn (1920 px; design px are 2/3 of them). Its BtnNum animation
     // picks the balloon by the number of choices: a pill for 1, SelWinBase3S for 2-3 (one lobe), 4S for 4-5 (two),
     // 6S for 6-7 (three); their visible sizes measured from a render, the waists between lobes 18 px (4S) and 15 px
@@ -1415,18 +1447,22 @@ int hz_choice_list(const char* id, ImVec2 anchor, const std::vector<std::string>
     // text's centre, 5 px past the text each side. The game shows 7 at most: more scroll inside the 7's balloon.
     static const float kSize[8][2] = {{444, 176}, {444, 176}, {554, 300}, {594, 360},
                                       {610, 398}, {610, 502}, {610, 576}, {610, 646}};
-    const float s = scale, u = s / 1.5f, side = 84.0f * s, mark_h = 23.9f * s, mark_dy = 10.0f * s, mark_x = 5.0f * s;
-    const int shown = std::clamp(int(labels.size()), 1, 7), lobes = shown <= 3 ? 1 : shown <= 5 ? 2 : 3;
-    const float pitch = (shown >= 6 ? 76.0f : 82.0f) * u, indent = (lobes == 2 ? 18.0f : 15.0f) * u;
+    const ImVec2 ds = ImGui::GetIO().DisplaySize;
+    const bool touch = g_hz_touch;
+    const float s = scale, u = s / 1.5f, side = (touch ? 58.0f : 84.0f) * s, mark_h = 23.9f * s, mark_dy = 10.0f * s, mark_x = 5.0f * s;
+    const int shown = std::clamp(int(labels.size()), 1, touch && ds.x > ds.y ? 6 : 7), lobes = shown <= 3 ? 1 : shown <= 5 ? 2 : 3;
+    const float pitch = touch ? 60.0f * s : (shown >= 6 ? 76.0f : 82.0f) * u, indent = (lobes == 2 ? 18.0f : 15.0f) * u;
     ImFont* f = fonts.large ? fonts.large : ImGui::GetFont();
-    const float fs = f->FontSize * ImGui::GetIO().FontGlobalScale;
+    float fs = f->FontSize * ImGui::GetIO().FontGlobalScale * (touch ? 0.6f : 1.0f);
     float tw = 0;
     for (const std::string& l : labels) tw = std::max(tw, f->CalcTextSizeA(fs, FLT_MAX, 0, l.c_str()).x);
-    const ImVec2 ds = ImGui::GetIO().DisplaySize;
-    const float bw = std::max(kSize[shown][0] * u, tw + side * 2), h = std::min(kSize[shown][1] * u, ds.y - 24.0f * s);
+    if (const float most = ds.x - 24.0f * s - side * 1.6f; touch && tw > most) fs *= most / tw, tw = most;
+    const float bw = touch ? std::min(std::max(300.0f * s, tw + side * 2), ds.x - 24.0f * s) : std::max(kSize[shown][0] * u, tw + side * 2);
+    const float h = std::min(touch ? pitch * float(shown) + 72.0f * s : kSize[shown][1] * u, ds.y - 24.0f * s);
     const float top = (h - pitch * float(shown)) * 0.5f;
-    // Under the value, or as low as it stays on the screen.
-    ImGui::SetNextWindowPos(ImVec2(anchor.x, std::max(0.0f, std::min(anchor.y, ds.y - h - 12.0f * s))),
+    // Under the value, or as low as it stays on the screen; a finger's in the middle.
+    if (touch) ImGui::SetNextWindowPos(ImVec2(ds.x * 0.5f, ds.y * 0.5f), ImGuiCond_Always, ImVec2(0.5f, 0.5f));
+    else ImGui::SetNextWindowPos(ImVec2(anchor.x, std::max(0.0f, std::min(anchor.y, ds.y - h - 12.0f * s))),
                             ImGuiCond_Appearing, ImVec2(1, 0));
     ImGui::SetNextWindowSize(ImVec2(bw, h));
     ImGui::PushStyleColor(ImGuiCol_PopupBg, IM_COL32(0, 0, 0, 0));
@@ -1481,7 +1517,8 @@ int hz_choice_list(const char* id, ImVec2 anchor, const std::vector<std::string>
         if (ImGui::IsItemHovered()) ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
         // One choice lit: the focused one while a controller drives, else the hovered one (the focused one while the
         // pointer is elsewhere).
-        const bool lit = driving ? ImGui::IsItemFocused() : ImGui::IsItemHovered() || (!pointer && ImGui::IsItemFocused());
+        const bool lit = driving ? ImGui::IsItemFocused() : touch ? ImGui::IsItemActive()
+                                                          : ImGui::IsItemHovered() || (!pointer && ImGui::IsItemFocused());
         const char* t = labels[k].c_str();
         const ImVec2 ts = f->CalcTextSizeA(fs, FLT_MAX, 0, t);
         const float cy = p.y + pitch * 0.5f, x = p.x + side;
@@ -1489,9 +1526,19 @@ int hz_choice_list(const char* id, ImVec2 anchor, const std::vector<std::string>
             dl->AddRectFilled(ImVec2(x - mark_x, cy + mark_dy - mark_h * 0.5f),
                               ImVec2(x + ts.x + mark_x, cy + mark_dy + mark_h * 0.5f), kHzChoiceMark, mark_h * 0.5f);
         dl->AddText(f, fs, ImVec2(std::round(x), std::round(cy - ts.y * 0.5f)), kHzChoiceText, t);
+        if (touch && int(k) == current) hz_icon(dl, kIconCheck, ImVec2(x - 26.0f * s, cy), 26.0f * s, kHzTabSel);
         ImGui::PopID();
     }
-    if (inside) inside();
+    if (touch) {  // no wheel to find out with that the list goes on
+        const float left = ImGui::GetScrollMaxY() - ImGui::GetScrollY(), x = wp.x + half, r = 9.0f * s;
+        ImDrawList* over = ImGui::GetForegroundDrawList();
+        const auto more = [&](float base, float tip) {
+            over->AddTriangleFilled(ImVec2(x - r, base), ImVec2(x + r, base), ImVec2(x, tip), kHzTabSel);
+        };
+        if (left > 1) more(wp.y + ws.y - 25.0f * s, wp.y + ws.y - 14.0f * s);
+        if (ImGui::GetScrollY() > 1) more(wp.y + 25.0f * s, wp.y + 14.0f * s);
+    }
+    hz_drag_scroll(false, scale);
     if (!ImGui::IsMouseDown(ImGuiMouseButton_Left))
         ImGui::SetScrollY(std::min(ImGui::GetScrollMaxY(), std::round(ImGui::GetScrollY() / pitch) * pitch));
     ImGui::PopStyleColor();  // the nav cursor's
