@@ -140,7 +140,7 @@ struct DrawTextures {
     std::vector<ResolvedTexture> resolved;
 };
 extern PerThread<DrawTextures> g_textures;  // filled by gather_textures, read by build_sets and the traces of the same draw
-enum : uint32_t { kNeedBreak = 1, kSampledPending = 2 };
+enum : uint32_t { kNeedBreak = 1, kSampledPending = 2, kVertexSamples = 4, kWritesStorage = 8 };
 uint32_t gather_textures(const std::vector<const ShaderInfo*>& shaders);
 void build_sets(VkCommandBuffer cb, const std::vector<const ShaderInfo*>& shaders, const ProgramLayout& layout);
 // vkUpdateDescriptorSets for what build_sets made, then the sets bound at `point`.

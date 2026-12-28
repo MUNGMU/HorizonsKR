@@ -50,7 +50,8 @@ struct GpuImage {
     bool storage = false;          // created with VK_IMAGE_USAGE_STORAGE_BIT (compute shaders write it)
     bool mutable_format = true;    // views may use another format (MUTABLE_FORMAT; nvn_image.cpp, ubwc_flags)
     VkFormat other_view = VK_FORMAT_UNDEFINED;  // the only other format of its views, when the image was made with a list
-    uint64_t rendered_at = 0;      // the pass-end serial of the last pass that rendered into it (nvn_draw.cpp)
+    uint64_t rendered_at = 0;      // the serial of the last pass or clear that wrote it (targets_written, nvn_draw.cpp)
+    bool vertex_sampled = false;   // a vertex shader sampled it: writes to it are made visible to vertex stages at once
     // An R8 texture always read as (1, 1, 1, R) (a glyph cache): stored as RGBA8 (255, 255, 255, R) and sampled
     // without swizzle: MoltenVK returns alpha 0 for that view swizzle on a 2D-array view.
     bool alpha_from_r = false;
@@ -391,6 +392,7 @@ void begin_render_pass(VkCommandBuffer cb, uint32_t count, const VkFormat* forma
 void forget_framebuffers(VkImageView view);
 void render_pass_log();
 void pass_end_only(VkCommandBuffer cb, int reason);  // draw_end_rendering without the pending clears
+void targets_written(VkCommandBuffer cb, GpuImage* const* images, uint32_t which);  // the barrier after those writes
 bool pass_open_on(const Targets& t);
 VkExtent2D pass_extent();
 void pass_begin(VkCommandBuffer cb, const Targets& t);

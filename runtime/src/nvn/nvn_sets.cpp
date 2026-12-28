@@ -845,6 +845,7 @@ void sets_bind(VkCommandBuffer cb, VkPipelineBindPoint point, const ProgramLayou
 
 // Texture bindings of a program's stages and their handles, into (*g_textures). kNeedBreak: one needs a transfer or a
 // layout change (so no render pass may be open while the sets are built); kSampledPending: one has a pending clear.
+// kVertexSamples: vertex stages may not have waited for one of theirs. kWritesStorage: a stage writes a storage buffer.
 uint32_t gather_textures(const std::vector<const ShaderInfo*>& shaders) {
     DrawTextures& t = (*g_textures);
     // The bindings depend on the stages only: kept while runs of draws use the same program.
@@ -860,11 +861,13 @@ uint32_t gather_textures(const std::vector<const ShaderInfo*>& shaders) {
         out = last_out;
     } else {
         t.bindings.clear();
-        for (const ShaderInfo* s : shaders)
+        for (const ShaderInfo* s : shaders) {
+            if (written_storage_bindings(s)) out |= kWritesStorage;
             for (const DescriptorBinding& b : s->refl.bindings) {
                 if (b.set == 2) t.bindings.push_back({s, &b});
                 if (b.set == 3) out |= kNeedBreak | kSampledPending;  // storage images change layout
             }
+        }
         last_shaders = shaders, last_out = out;
     }
     if ((out & kNeedBreak) && worker_bail("storage image")) return out;  // storage images change layout: the replay thread's
@@ -920,7 +923,10 @@ uint32_t gather_textures(const std::vector<const ShaderInfo*>& shaders) {
         // Sampling one of the open pass's targets (a depth buffer read back by the character lighting) needs what
         // was rendered stored first: a fresh pass. Only when a draw of this pass wrote it (pass_wrote, nvn_draw.cpp).
         if (pass_wrote(img)) out |= kNeedBreak;
-        if (clears_pending_image(img)) out |= kNeedBreak | kSampledPending;
+        const bool pending = clears_pending_image(img);
+        if (pending) out |= kNeedBreak | kSampledPending;
+        if (s->stage == ShaderStage::Vertex && img && !img->vertex_sampled && (img->rendered || img->rendered_at || pending))
+            out |= kVertexSamples;
     }
     return out;
 }
