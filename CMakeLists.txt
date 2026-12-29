@@ -278,8 +278,11 @@ if(NX_TESTS AND NOT ANDROID)
     add_executable(pad_choice_test tests/pad_choice_test.cpp)
     target_include_directories(pad_choice_test PRIVATE runtime/src)
     add_test(NAME pad_choice COMMAND pad_choice_test)
+    add_executable(run_process_test tests/run_process_test.cpp runtime/src/run_process.cpp)
+    target_include_directories(run_process_test PRIVATE runtime/src)
+    add_test(NAME run_process COMMAND run_process_test)
     add_executable(rustendo_test tests/rustendo_test.cpp runtime/src/rustendo_client.cpp runtime/src/rustendo.cpp
-        runtime/src/rustendo_http.cpp)
+        runtime/src/rustendo_http.cpp runtime/src/run_process.cpp)
     target_compile_definitions(rustendo_test PRIVATE NX_LAUNCHER_UI)
     target_include_directories(rustendo_test PRIVATE runtime/src)
     if(WIN32)
@@ -759,6 +762,7 @@ set(NX_RUNTIME_SOURCES
     runtime/src/rustendo_client.cpp
     runtime/src/rustendo.cpp
     runtime/src/rustendo_http.cpp
+    runtime/src/run_process.cpp
     runtime/src/hle_audio.cpp
     runtime/src/hle_pl.cpp
     runtime/src/hle_album.cpp

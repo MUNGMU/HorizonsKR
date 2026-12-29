@@ -1,7 +1,8 @@
-// HTTPS via curl on PATH (Windows 10+, macOS, Linux) — same pattern as launcher/desktop.cpp.
+// HTTPS via curl on PATH (Windows 10+, macOS, Linux).
 #include "rustendo_http.h"
 
 #include "platform.h"
+#include "run_process.h"
 
 #include <cstdio>
 #include <cstdlib>
@@ -18,10 +19,7 @@
 #include <windows.h>
 #else
 #include <fcntl.h>
-#include <spawn.h>
-#include <sys/wait.h>
 #include <unistd.h>
-extern char** environ;
 #endif
 
 namespace nx::rustendo {
@@ -87,53 +85,6 @@ int status_from_headers(const std::string& headers) {
     return status;
 }
 
-int run_curl(const std::vector<std::string>& argv) {
-#if defined(_WIN32)
-    // CreateProcessW directly — do not wrap in cmd.exe (it expands %VAR% and breaks -w / URLs).
-    std::wstring cmd;
-    for (const std::string& a : argv) {
-        int n = MultiByteToWideChar(CP_UTF8, 0, a.c_str(), -1, nullptr, 0);
-        std::wstring w(n > 0 ? n - 1 : 0, L'\0');
-        if (n > 1) MultiByteToWideChar(CP_UTF8, 0, a.c_str(), -1, w.data(), n);
-        if (!cmd.empty()) cmd += L' ';
-        cmd += L'"';
-        for (wchar_t c : w) {
-            if (c == L'"') cmd += L'\\';
-            cmd += c;
-        }
-        cmd += L'"';
-    }
-    STARTUPINFOW si{};
-    si.cb = sizeof si;
-    PROCESS_INFORMATION pi{};
-    if (!CreateProcessW(nullptr, cmd.data(), nullptr, nullptr, FALSE, CREATE_NO_WINDOW, nullptr, nullptr, &si, &pi))
-        return -1;
-    WaitForSingleObject(pi.hProcess, 60000);
-    DWORD code = 1;
-    GetExitCodeProcess(pi.hProcess, &code);
-    CloseHandle(pi.hThread);
-    CloseHandle(pi.hProcess);
-    return int(code);
-#else
-    std::vector<char*> args;
-    for (const std::string& a : argv) args.push_back(const_cast<char*>(a.c_str()));
-    args.push_back(nullptr);
-    posix_spawn_file_actions_t fa;
-    posix_spawn_file_actions_init(&fa);
-    posix_spawn_file_actions_addopen(&fa, 0, "/dev/null", O_RDONLY, 0);
-    posix_spawn_file_actions_addopen(&fa, 1, "/dev/null", O_WRONLY, 0);
-    posix_spawn_file_actions_addopen(&fa, 2, "/dev/null", O_WRONLY, 0);
-    pid_t child = 0;
-    int rc = posix_spawnp(&child, args[0], &fa, nullptr, args.data(), environ);
-    posix_spawn_file_actions_destroy(&fa);
-    if (rc != 0) return -1;
-    int status = 0;
-    while (waitpid(child, &status, 0) < 0) {
-    }
-    return WIFEXITED(status) ? WEXITSTATUS(status) : -1;
-#endif
-}
-
 }  // namespace
 
 HttpResponse http_request(const std::string& method, const std::string& url,
@@ -189,7 +140,7 @@ HttpResponse http_request(const std::string& method, const std::string& url,
     }
     argv.push_back(url);
 
-    const int exit_code = run_curl(argv);
+    const int exit_code = run_process(argv);
     r.body = read_file(out_path);
     r.status = status_from_headers(read_file(hdr_path));
     fs::remove(body_path, ec);

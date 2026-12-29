@@ -34,16 +34,15 @@
 #include <fcntl.h>
 #include <spawn.h>
 #include <sys/stat.h>
-#include <sys/wait.h>
 #include <unistd.h>
 
-#include <cerrno>
 extern char** environ;
 #endif
 
 #include "brand.h"
 #include "discord_url.h"
 #include "launcher.h"
+#include "run_process.h"
 #include "sha256.h"
 #include "shortcut.h"
 #include "update_url.h"
@@ -60,49 +59,7 @@ std::string s8(const fs::path& p) {
     return std::string(u.begin(), u.end());
 }
 
-// Runs a program (looked up in PATH) without a console window and waits; its exit code, or -1 if it could not start.
-// (SDL_CreateProcess either shows a console on Windows or, in the background, gives no exit code.)
-int run(const std::vector<std::string>& argv) {
-#if defined(_WIN32)
-    std::wstring cmd;
-    for (const std::string& a : argv) {
-        int n = MultiByteToWideChar(CP_UTF8, 0, a.c_str(), -1, nullptr, 0);
-        std::wstring w(n > 0 ? n - 1 : 0, L'\0');
-        if (n > 1) MultiByteToWideChar(CP_UTF8, 0, a.c_str(), -1, w.data(), n);
-        if (!cmd.empty()) cmd += L' ';
-        cmd += L'"' + w + L'"';  // no argument here holds a quote
-    }
-    STARTUPINFOW si{};
-    si.cb = sizeof si;
-    PROCESS_INFORMATION pi{};
-    if (!CreateProcessW(nullptr, cmd.data(), nullptr, nullptr, FALSE, CREATE_NO_WINDOW, nullptr, nullptr, &si, &pi))
-        return -1;
-    WaitForSingleObject(pi.hProcess, INFINITE);
-    DWORD code = 1;
-    GetExitCodeProcess(pi.hProcess, &code);
-    CloseHandle(pi.hThread), CloseHandle(pi.hProcess);
-    return int(code);
-#else
-    std::vector<char*> args;
-    for (const std::string& a : argv) args.push_back(const_cast<char*>(a.c_str()));
-    args.push_back(nullptr);
-    posix_spawn_file_actions_t fa;
-    posix_spawn_file_actions_init(&fa);
-    posix_spawn_file_actions_addopen(&fa, 0, "/dev/null", O_RDONLY, 0);
-    posix_spawn_file_actions_addopen(&fa, 1, "/dev/null", O_WRONLY, 0);
-    posix_spawn_file_actions_addopen(&fa, 2, "/dev/null", O_WRONLY, 0);
-    pid_t child = 0;
-    int rc = posix_spawnp(&child, args[0], &fa, nullptr, args.data(), environ);
-    posix_spawn_file_actions_destroy(&fa);
-    if (rc != 0) return -1;
-    int status = 0;
-    while (waitpid(child, &status, 0) < 0 && errno == EINTR) {
-    }
-    return WIFEXITED(status) ? WEXITSTATUS(status) : -1;
-#endif
-}
-
-bool run_ok(const std::vector<std::string>& argv) { return run(argv) == 0; }
+bool run_ok(const std::vector<std::string>& argv) { return nx::run_process(argv) == 0; }
 
 // curl, with https alone, for the address and for wherever it redirects to (-L). Both options are older than the curl
 // of any Windows 10 (7.55), and "=https" reaches it as it is: no shell is involved.

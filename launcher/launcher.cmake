@@ -36,6 +36,7 @@ set(NX_LAUNCHER_SOURCES
     runtime/src/rustendo_client.cpp
     runtime/src/rustendo.cpp
     runtime/src/rustendo_http.cpp
+    runtime/src/run_process.cpp
     launcher/save_log_stub.cpp
     runtime/src/bug_report.cpp  # Report a problem (Credits), of the game's runs from here
     runtime/src/saves.cpp  # the saves found on this computer (Import save); nx::plat::data_root is the launcher's
