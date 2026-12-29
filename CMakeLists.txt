@@ -846,7 +846,6 @@ set(NX_RUNTIME_SOURCES
     runtime/src/nvn/nvn_framegen.cpp
     runtime/src/nvn/nvn_temporal.cpp
     runtime/src/nvn/nvn_temporal_dlss.cpp
-    runtime/src/nvn/nvn_pipeline_cache.cpp
     runtime/src/nvn/nvn_bc.cpp
     runtime/src/nvn/nvn_draw.cpp
     runtime/src/nvn/nvn_sets.cpp

@@ -5,8 +5,8 @@ runtime:
 
 renderer:
 - changed-files:
-  - any-glob-to-any-file: ['runtime/src/nvn/**', 'runtime/src/mtl/**', 'runtime/shaders/**', 'runtime/src/vk_*',
-                           'runtime/src/shaders_spv.h', 'tools/maxwell/**', 'tools/shaders/**']
+  - any-glob-to-any-file: ['runtime/src/nvn/**', 'runtime/src/mtl/**', 'runtime/src/vk_*',
+                           'tools/maxwell/**', 'tools/shaders/**']
 
 ui:
 - changed-files:
