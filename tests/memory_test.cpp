@@ -4,8 +4,8 @@
 #include <cstdio>
 #include <cstdlib>
 
-#include "kernel.h"
-#include "platform.h"
+#include "core/kernel.h"
+#include "platform/platform.h"
 
 namespace nx {
 void log(const char*, ...) {}

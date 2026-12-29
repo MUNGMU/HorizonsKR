@@ -1,7 +1,7 @@
-// The last input device rule (runtime/src/input_device.h). Exit code 0: every case passed.
+// The last input device rule (runtime/src/input/input_device.h). Exit code 0: every case passed.
 #include <cstdio>
 
-#include "input_device.h"
+#include "input/input_device.h"
 
 using nx::InputDevice;
 using nx::LastDevice;

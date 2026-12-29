@@ -1,9 +1,9 @@
-// copy_changed_words (runtime/src/nvn/nvn_write_back.h): only the changed words move, at any size and alignment.
+// copy_changed_words (runtime/src/nvn/texture/nvn_write_back.h): only the changed words move, at any size and alignment.
 #include <cstdio>
 #include <random>
 #include <vector>
 
-#include "nvn_write_back.h"
+#include "nvn/texture/nvn_write_back.h"
 
 int main() {
     std::mt19937 rng(1);

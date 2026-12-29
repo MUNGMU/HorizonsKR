@@ -3,7 +3,7 @@
 #include <cstdio>
 #include <vector>
 
-#include "nvn_pipeline.h"
+#include "nvn/vk/nvn_pipeline.h"
 
 namespace {
 

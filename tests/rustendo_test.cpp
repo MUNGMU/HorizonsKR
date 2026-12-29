@@ -9,8 +9,8 @@
 #include <string>
 #include <thread>
 
-#include "ldn_net.h"
-#include "rustendo.h"
+#include "net/ldn_net.h"
+#include "net/rustendo.h"
 
 namespace nx {
 void log(const char* fmt, ...) {

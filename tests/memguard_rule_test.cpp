@@ -1,5 +1,5 @@
-// When the Android memory guard ends the game (runtime/src/memguard_rule.h). Numbers in MB. Exit code 0: passed.
-#include "../runtime/src/memguard_rule.h"
+// When the Android memory guard ends the game (runtime/src/platform/memguard_rule.h). Numbers in MB. Exit code 0: passed.
+#include "../runtime/src/platform/memguard_rule.h"
 
 #include <cstdio>
 

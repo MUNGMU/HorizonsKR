@@ -7,10 +7,10 @@
 
 #include "acnh_types.h"
 #include "game_call.h"
-#include "hle_ldn.h"
-#include "mods.h"
-#include "online_join.h"
-#include "users.h"
+#include "hle/hle_ldn.h"
+#include "mods/mods.h"
+#include "net/online_join.h"
+#include "core/users.h"
 
 namespace nx {
 

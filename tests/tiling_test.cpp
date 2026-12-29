@@ -1,5 +1,5 @@
-// Block-linear untiling test (runtime/src/nvn/nvn_tiling.cpp). Standalone:
-//   clang++ -std=c++20 -O2 -Iruntime/src/nvn tests/tiling_test.cpp runtime/src/nvn/nvn_tiling.cpp -o <out>
+// Block-linear untiling test (runtime/src/nvn/texture/nvn_tiling.cpp). Standalone:
+//   clang++ -std=c++20 -O2 -Iruntime/src/nvn tests/tiling_test.cpp runtime/src/nvn/texture/nvn_tiling.cpp -o <out>
 //
 //   tiling_test --selftest
 //       compares the fast GOB copies with a byte-by-byte reference (the GOB address formula applied to every byte)
@@ -19,7 +19,7 @@
 #include <string>
 #include <vector>
 
-#include "nvn_tiling.h"
+#include "nvn/texture/nvn_tiling.h"
 
 using namespace nx::nvn;
 

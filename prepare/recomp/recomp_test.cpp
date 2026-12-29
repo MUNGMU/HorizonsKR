@@ -464,7 +464,7 @@ void vectors() {
 }
 
 // The start of every function asks for a mod's hook, by its place in its block's flags: the one set_detour turns on
-// (runtime/src/detours.cpp; tests/detours_test.cpp runs such functions)
+// (runtime/src/mods/detours.cpp; tests/detours_test.cpp runs such functions)
 void mod_hooks() {
     static const uint32_t code[] = {
         0x91000400,  // 0x00 f: add x0, x0, #1

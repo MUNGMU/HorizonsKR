@@ -10,7 +10,7 @@
 
 #include <zstd.h>
 
-#include "sha256.h"
+#include "util/sha256.h"
 
 namespace fs = std::filesystem;
 

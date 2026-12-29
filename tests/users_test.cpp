@@ -1,4 +1,4 @@
-// The players (runtime/src/users.cpp): the one a start boots into, as the settings screen's Players section picks it,
+// The players (runtime/src/core/users.cpp): the one a start boots into, as the settings screen's Players section picks it,
 // and the users made for the island's residents. users.cpp reads its list once per process, so each case runs in a
 // child process of its own, in a folder of its own.
 #include <cstdio>
@@ -11,8 +11,8 @@
 #include <string>
 #include <vector>
 
-#include "save_unlink.h"
-#include "users.h"
+#include "saves/save_unlink.h"
+#include "core/users.h"
 
 namespace fs = std::filesystem;
 using nx::save_unlink::Resident;

@@ -1,11 +1,11 @@
-// Discord join (runtime/src/discord_join.cpp): the secret carries the party, the online network and the Dodo Code and is
+// Discord join (runtime/src/net/discord_join.cpp): the secret carries the party, the online network and the Dodo Code and is
 // read back strictly; a party is published only while the gate is open to anyone with the code and joining is allowed,
 // and by a player who joined through it while they visit that island.
 #include <cstdio>
 #include <string>
 
-#include "discord_join.h"
-#include "rustendo.h"
+#include "net/discord_join.h"
+#include "net/rustendo.h"
 
 namespace nx {
 static rustendo::Mode g_mode = rustendo::Mode::Rustendo;

@@ -1,10 +1,10 @@
-// Which controller holds each player (runtime/src/pad_choice.h). Standalone:
+// Which controller holds each player (runtime/src/input/pad_choice.h). Standalone:
 //   c++ -std=c++20 -Iruntime/src tests/pad_choice_test.cpp
 // or through CMake (-DNX_TESTS=ON, ctest). Exit code 0: every case passed.
 #include <cstdio>
 #include <cstdlib>
 
-#include "pad_choice.h"
+#include "input/pad_choice.h"
 
 using Slots = nx::plat::PadSlots;
 

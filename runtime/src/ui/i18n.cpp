@@ -18,7 +18,7 @@
 #endif
 
 #if defined(__ANDROID__) && !defined(NX_LAUNCHER_UI)
-#include "platform.h"
+#include "platform/platform.h"
 #endif
 
 #if defined(_WIN32)

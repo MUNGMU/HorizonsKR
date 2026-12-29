@@ -1,6 +1,6 @@
-// The Android app's Amiibo import (runtime/src/amiibo_import.cpp): what the player already has is never replaced or
+// The Android app's Amiibo import (runtime/src/nfc/amiibo_import.cpp): what the player already has is never replaced or
 // removed, and a file that is no Amiibo dump never gets to the folder.
-#include "amiibo_import.h"
+#include "nfc/amiibo_import.h"
 
 #include <cerrno>
 #include <cstdio>

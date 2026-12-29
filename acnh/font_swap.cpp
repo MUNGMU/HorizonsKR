@@ -22,8 +22,8 @@
 #include <nx/runtime.h>
 
 #include "acnh_types.h"
-#include "glyphs.h"
-#include "mods.h"
+#include "input/glyphs.h"
+#include "mods/mods.h"
 
 namespace nx {
 namespace {

@@ -6,7 +6,7 @@
 #include <string>
 #include <vector>
 
-#include "nex_watch.h"
+#include "net/nex_watch.h"
 
 static int g_failures = 0;
 #define CHECK(x)                                                              \

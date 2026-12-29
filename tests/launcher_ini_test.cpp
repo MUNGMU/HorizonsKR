@@ -10,7 +10,7 @@
 #include <thread>
 
 #include "ini.h"
-#include "ini_file.h"
+#include "core/ini_file.h"
 
 namespace fs = std::filesystem;
 using launcher::Ini;

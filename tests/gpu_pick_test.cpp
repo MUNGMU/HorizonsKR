@@ -1,10 +1,10 @@
-// The GPU choice rule (runtime/src/nvn/nvn_gpu_pick.cpp, NX_GPU). Standalone:
+// The GPU choice rule (runtime/src/nvn/vk/nvn_gpu_pick.cpp, NX_GPU). Standalone:
 //   clang-cl /std:c++20 /EHsc -DNX_GPU_PICK_STANDALONE -Iruntime/src/nvn tests/gpu_pick_test.cpp
-//       runtime/src/nvn/nvn_gpu_pick.cpp
+//       runtime/src/nvn/vk/nvn_gpu_pick.cpp
 // or through CMake (-DNX_TESTS=ON, ctest). Exit code 0: every case passed.
 #include <cstdio>
 
-#include "nvn_gpu_pick.h"
+#include "nvn/vk/nvn_gpu_pick.h"
 
 using nx::nvn::GpuCandidate;
 using nx::nvn::pick_gpu;

@@ -8,7 +8,7 @@
 #include <random>
 #include <vector>
 
-#include "nvn_call_ring.h"
+#include "nvn/replay/nvn_call_ring.h"
 
 using nx::nvn::CallRing;
 

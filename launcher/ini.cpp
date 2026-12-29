@@ -7,8 +7,8 @@
 #include <sstream>
 #include <system_error>
 
-#include "ini_file.h"
-#include "ini_key.h"
+#include "core/ini_file.h"
+#include "core/ini_key.h"
 
 namespace launcher {
 
@@ -46,7 +46,7 @@ void Ini::parse(const std::string& text) {
         if (eq == std::string::npos) continue;
         std::string k = trim(line.substr(0, eq)), v = trim(line.substr(eq + 1));
         bool legacy = false;
-        k = nx::ini_full_key(section, k, &legacy);  // as the game reads it (runtime/src/ini_key.h)
+        k = nx::ini_full_key(section, k, &legacy);  // as the game reads it (runtime/src/core/ini_key.h)
         if (legacy && get(k, "\x01") != "\x01") continue;
         set(k, v);
     }

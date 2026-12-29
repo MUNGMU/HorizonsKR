@@ -1,10 +1,10 @@
-// The fingers' touches on their way to the game (runtime/src/finger_queue.h): what each sample of the game sees, when
+// The fingers' touches on their way to the game (runtime/src/input/finger_queue.h): what each sample of the game sees, when
 // several touches come and go between two. Exit 0 when all pass.
 #include <cstdio>
 #include <random>
 #include <string>
 
-#include "finger_queue.h"
+#include "input/finger_queue.h"
 
 using nx::FingerQueue;
 using State = FingerQueue::State;

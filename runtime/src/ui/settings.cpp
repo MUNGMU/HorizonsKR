@@ -4,12 +4,12 @@
 // Layout: a cream card over the dimmed game, the pages as round coloured buttons down its left side (along its top
 // when the screen is narrow or portrait), each setting a row with its name and a short explanation on the left and
 // the control on the right (under them when narrow). Sizes are in design pixels times `scale` (ui.cpp).
-#include "../hle_ldn.h"
-#include "../ldn_room.h"
-#include "../online_join.h"
-#include "../rustendo.h"
-#include "../online_diag.h"
-#include "../save_unlink.h"
+#include "hle/hle_ldn.h"
+#include "net/ldn_room.h"
+#include "net/online_join.h"
+#include "net/rustendo.h"
+#include "diag/online_diag.h"
+#include "saves/save_unlink.h"
 #include "ui/settings.h"
 #include "ui/settings_catalog.h"
 #if !defined(__ANDROID__) && !NX_IOS
@@ -43,15 +43,15 @@
 
 #include <nx/runtime.h>
 
-#include "brand.h"
-#include "bug_report.h"
-#include "config.h"
-#include "touch_layout.h"
-#include "game_clock.h"
-#include "mods.h"
-#include "platform.h"
-#include "saves.h"
-#include "users.h"
+#include "util/brand.h"
+#include "diag/bug_report.h"
+#include "core/config.h"
+#include "input/touch_layout.h"
+#include "core/game_clock.h"
+#include "mods/mods.h"
+#include "platform/platform.h"
+#include "saves/saves.h"
+#include "core/users.h"
 #include "ui/amiibo_importer.h"
 #include "ui/i18n.h"
 #include "ui/theme.h"

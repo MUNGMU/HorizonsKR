@@ -13,9 +13,9 @@
 #include <nx/runtime.h>
 
 #include "acnh_types.h"
-#include "config.h"
+#include "core/config.h"
 #include "modkit_libs.h"
-#include "mods.h"
+#include "mods/mods.h"
 
 namespace nx {
 

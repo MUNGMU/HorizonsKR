@@ -35,11 +35,11 @@
 
 #include <nx/runtime.h>
 
-#include "config.h"
-#include "host_ping.h"
-#include "mods.h"
-#include "online_join.h"
-#include "platform.h"
+#include "core/config.h"
+#include "net/host_ping.h"
+#include "mods/mods.h"
+#include "net/online_join.h"
+#include "platform/platform.h"
 #include "ui/i18n.h"
 #include "ui/settings.h"
 #include "ui/theme.h"

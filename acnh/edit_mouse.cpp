@@ -12,7 +12,7 @@
 
 #include "acnh_types.h"
 #include "edit_mouse.h"
-#include "mods.h"
+#include "mods/mods.h"
 
 namespace nx {
 

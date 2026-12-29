@@ -9,10 +9,10 @@
 #include <random>
 #include <utility>
 
-#include "nvn_frame_cap.h"
-#include "nvn_slow_presents.h"
+#include "nvn/present/nvn_frame_cap.h"
+#include "nvn/present/nvn_slow_presents.h"
 #include "update_pace.h"
-#include "vblank_rate.h"
+#include "core/vblank_rate.h"
 
 using nx::VblankMeasure;
 using nx::VblankTicks;

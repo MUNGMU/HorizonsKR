@@ -1,5 +1,5 @@
 // guest_path.h: the game's paths stay inside their mount's folder.
-#include "guest_path.h"
+#include "mods/guest_path.h"
 
 #include <cstdio>
 #include <filesystem>

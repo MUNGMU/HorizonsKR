@@ -1,11 +1,11 @@
-// BYML (runtime/src/byml.cpp): what it writes reads back the same, with the key and string tables Nintendo's files
+// BYML (runtime/src/mods/byml.cpp): what it writes reads back the same, with the key and string tables Nintendo's files
 // have (sorted, each text once).
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
 #include <string>
 
-#include "byml.h"
+#include "mods/byml.h"
 
 using nx::byml::Node;
 

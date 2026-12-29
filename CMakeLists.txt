@@ -119,9 +119,9 @@ set(NX_X86_MARCH "x86-64-${NX_X86_LEVEL}")  # -march (Linux; clang-cl's /clang:-
 if(MSVC AND NX_X86_LEVEL STREQUAL "v3")
     add_compile_options(/arch:AVX2)
 endif()
-# The player's check of the CPU before its own code runs (runtime/src/cpu_guard.cpp), built without the level's flags
+# The player's check of the CPU before its own code runs (runtime/src/platform/cpu_guard.cpp), built without the level's flags
 function(nx_add_cpu_guard target)
-    add_library(${target}_cpu_guard OBJECT runtime/src/cpu_guard.cpp)
+    add_library(${target}_cpu_guard OBJECT runtime/src/platform/cpu_guard.cpp)
     target_include_directories(${target}_cpu_guard PRIVATE runtime/src)
     target_compile_definitions(${target}_cpu_guard PRIVATE NX_X86_LEVEL_BUILT=${NX_X86_LEVEL_NUMBER})
     get_target_property(opts ${target}_cpu_guard COMPILE_OPTIONS)
@@ -160,7 +160,7 @@ if(WIN32)
     add_compile_definitions(NOMINMAX WIN32_LEAN_AND_MEAN)
 endif()
 
-# Our online flows (acnh/eventflow/PH_Online.evfl, compiled outside the build), served by runtime/src/online_flows.cpp:
+# Our online flows (acnh/eventflow/PH_Online.evfl, compiled outside the build), served by runtime/src/net/online_flows.cpp:
 # the .bfevfl's bytes as kOnlineFlow in ${NX_GEN_INC}/online_flow.inc
 set(NX_GEN_INC "${CMAKE_BINARY_DIR}/gen_inc")
 set(NX_ONLINE_FLOW "${CMAKE_SOURCE_DIR}/acnh/eventflow/PH_Online.bfevfl")
@@ -174,7 +174,7 @@ configure_file("${NX_GEN_INC}/online_flow.tmp" "${NX_GEN_INC}/online_flow.inc" C
 option(NX_TESTS "Build the standalone unit tests" OFF)
 include(FetchContent)
 # zstd (BSD): the NookKit message patches unpack and repack the game's Message/*.sarc.zs in memory
-# (runtime/src/nookkit.cpp, nookkit_test). Fetched as a release archive on the first configure, static, library only.
+# (runtime/src/mods/nookkit.cpp, nookkit_test). Fetched as a release archive on the first configure, static, library only.
 set(ZSTD_BUILD_PROGRAMS OFF CACHE BOOL "" FORCE)
 set(ZSTD_BUILD_SHARED OFF CACHE BOOL "" FORCE)
 set(ZSTD_BUILD_STATIC ON CACHE BOOL "" FORCE)
@@ -189,7 +189,7 @@ FetchContent_Declare(zstd
     EXCLUDE_FROM_ALL)
 FetchContent_MakeAvailable(zstd)
 
-# ENet (MIT): local play through an Eden multiplayer room speaks the room's ENet protocol (runtime/src/ldn_room.cpp).
+# ENet (MIT): local play through an Eden multiplayer room speaks the room's ENet protocol (runtime/src/net/ldn_room.cpp).
 # The version Eden builds with, fetched as a release archive on the first configure, static.
 FetchContent_Declare(enet
     URL https://github.com/lsalzman/enet/archive/refs/tags/v1.3.18.tar.gz
@@ -224,21 +224,21 @@ endif()
 
 if(NX_TESTS AND NOT ANDROID)
     enable_testing()
-    add_executable(gpu_pick_test tests/gpu_pick_test.cpp runtime/src/nvn/nvn_gpu_pick.cpp)
+    add_executable(gpu_pick_test tests/gpu_pick_test.cpp runtime/src/nvn/vk/nvn_gpu_pick.cpp)
     target_compile_definitions(gpu_pick_test PRIVATE NX_GPU_PICK_STANDALONE)
-    target_include_directories(gpu_pick_test PRIVATE runtime/src/nvn)
+    target_include_directories(gpu_pick_test PRIVATE runtime/src)
     add_test(NAME gpu_pick COMMAND gpu_pick_test)
     add_executable(pacing_test tests/pacing_test.cpp)
-    target_include_directories(pacing_test PRIVATE runtime/src runtime/src/nvn acnh)
+    target_include_directories(pacing_test PRIVATE runtime/src acnh)
     add_test(NAME pacing COMMAND pacing_test)
     add_executable(copy_table_test tests/copy_table_test.cpp)
-    target_include_directories(copy_table_test PRIVATE runtime/src/nvn)
+    target_include_directories(copy_table_test PRIVATE runtime/src)
     add_test(NAME copy_table COMMAND copy_table_test)
     add_executable(live_lists_test tests/live_lists_test.cpp)
-    target_include_directories(live_lists_test PRIVATE runtime/src/nvn)
+    target_include_directories(live_lists_test PRIVATE runtime/src)
     add_test(NAME live_lists COMMAND live_lists_test)
     add_executable(call_ring_test tests/call_ring_test.cpp)
-    target_include_directories(call_ring_test PRIVATE runtime/src/nvn)
+    target_include_directories(call_ring_test PRIVATE runtime/src)
     if(UNIX)
         find_package(Threads REQUIRED)
         target_link_libraries(call_ring_test PRIVATE Threads::Threads)
@@ -246,12 +246,12 @@ if(NX_TESTS AND NOT ANDROID)
     add_test(NAME call_ring COMMAND call_ring_test)
     set_tests_properties(call_ring PROPERTIES TIMEOUT 60)  # a wake-up lost in a drain hangs
     add_executable(change_table_test tests/change_table_test.cpp)
-    target_include_directories(change_table_test PRIVATE runtime/src/nvn)
+    target_include_directories(change_table_test PRIVATE runtime/src)
     add_test(NAME change_table COMMAND change_table_test)
     add_executable(write_back_test tests/write_back_test.cpp)
-    target_include_directories(write_back_test PRIVATE runtime/src/nvn)
+    target_include_directories(write_back_test PRIVATE runtime/src)
     add_test(NAME write_back COMMAND write_back_test)
-    add_executable(memory_test tests/memory_test.cpp runtime/src/memory.cpp)
+    add_executable(memory_test tests/memory_test.cpp runtime/src/platform/memory.cpp)
     target_include_directories(memory_test PRIVATE runtime/src runtime/include)
     add_test(NAME memory COMMAND memory_test)
     add_executable(fps_test tests/fps_test.cpp)
@@ -269,7 +269,7 @@ if(NX_TESTS AND NOT ANDROID)
     add_executable(furniture_cells_test tests/furniture_cells_test.cpp)
     target_include_directories(furniture_cells_test PRIVATE acnh runtime/include)
     add_test(NAME furniture_cells COMMAND furniture_cells_test)
-    add_executable(wheel_test tests/wheel_test.cpp runtime/src/fps.cpp)
+    add_executable(wheel_test tests/wheel_test.cpp runtime/src/core/fps.cpp)
     target_include_directories(wheel_test PRIVATE acnh runtime/include runtime/src)
     add_test(NAME wheel COMMAND wheel_test)
     add_executable(added_icons_test tests/added_icons_test.cpp)
@@ -278,11 +278,11 @@ if(NX_TESTS AND NOT ANDROID)
     add_executable(pad_choice_test tests/pad_choice_test.cpp)
     target_include_directories(pad_choice_test PRIVATE runtime/src)
     add_test(NAME pad_choice COMMAND pad_choice_test)
-    add_executable(run_process_test tests/run_process_test.cpp runtime/src/run_process.cpp)
+    add_executable(run_process_test tests/run_process_test.cpp runtime/src/util/run_process.cpp)
     target_include_directories(run_process_test PRIVATE runtime/src)
     add_test(NAME run_process COMMAND run_process_test)
-    add_executable(rustendo_test tests/rustendo_test.cpp runtime/src/rustendo_client.cpp runtime/src/rustendo.cpp
-        runtime/src/rustendo_http.cpp runtime/src/run_process.cpp)
+    add_executable(rustendo_test tests/rustendo_test.cpp runtime/src/net/rustendo_client.cpp runtime/src/net/rustendo.cpp
+        runtime/src/net/rustendo_http.cpp runtime/src/util/run_process.cpp)
     target_compile_definitions(rustendo_test PRIVATE NX_LAUNCHER_UI)
     target_include_directories(rustendo_test PRIVATE runtime/src)
     if(WIN32)
@@ -308,18 +308,18 @@ if(NX_TESTS AND NOT ANDROID)
                  -P ${CMAKE_SOURCE_DIR}/tests/abi_text_test.cmake)
         set_tests_properties(abi_text_${c} PROPERTIES PASS_REGULAR_EXPRESSION "nx ABI headers: ")
     endforeach()
-    add_executable(nex_watch_test tests/nex_watch_test.cpp runtime/src/nex_watch.cpp)
+    add_executable(nex_watch_test tests/nex_watch_test.cpp runtime/src/net/nex_watch.cpp)
     target_include_directories(nex_watch_test PRIVATE runtime/src)
     add_test(NAME nex_watch COMMAND nex_watch_test)
     add_executable(driver_trial_test tests/driver_trial_test.cpp launcher/save_log_stub.cpp)
     target_link_libraries(driver_trial_test PRIVATE nx_save_storage)
     add_test(NAME driver_trial COMMAND driver_trial_test)
-    add_executable(config_test tests/config_test.cpp runtime/src/config.cpp)
+    add_executable(config_test tests/config_test.cpp runtime/src/core/config.cpp)
     target_include_directories(config_test PRIVATE runtime/src runtime/include)
     target_link_libraries(config_test PRIVATE nx_save_storage)
     target_compile_definitions(config_test PRIVATE NX_VERSION_STRING="test")
     add_test(NAME config COMMAND config_test)
-    add_executable(users_test tests/users_test.cpp runtime/src/users.cpp)
+    add_executable(users_test tests/users_test.cpp runtime/src/core/users.cpp)
     target_include_directories(users_test PRIVATE runtime/src runtime/include)
     target_link_libraries(users_test PRIVATE nx_save_storage)
     add_test(NAME users COMMAND users_test)
@@ -345,14 +345,14 @@ if(NX_TESTS AND NOT ANDROID)
     add_executable(prep_picks_test tests/prep_picks_test.cpp launcher/prep_picks.cpp launcher/ini.cpp)
     target_include_directories(prep_picks_test PRIVATE launcher runtime/src)
     add_test(NAME prep_picks COMMAND prep_picks_test)
-    add_executable(save_profiles_test tests/save_profiles_test.cpp runtime/src/saves.cpp)
+    add_executable(save_profiles_test tests/save_profiles_test.cpp runtime/src/saves/saves.cpp)
     target_include_directories(save_profiles_test PRIVATE runtime/include)
     target_link_libraries(save_profiles_test PRIVATE nx_save_storage)
     foreach(_part RANGE 3)  # four parts, run at once with ctest -j: one alone takes ~40 s on Windows
         add_test(NAME save_profiles_${_part} COMMAND save_profiles_test ${_part} 4)
     endforeach()
     if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
-        add_executable(save_kill_test tests/save_kill_test.cpp runtime/src/saves.cpp)
+        add_executable(save_kill_test tests/save_kill_test.cpp runtime/src/saves/saves.cpp)
         target_include_directories(save_kill_test PRIVATE runtime/include)
         target_link_libraries(save_kill_test PRIVATE nx_save_storage ${CMAKE_DL_LIBS})
         set_target_properties(save_kill_test PROPERTIES ENABLE_EXPORTS ON)  # libstdc++ calls its rename() and so on
@@ -368,10 +368,10 @@ if(NX_TESTS AND NOT ANDROID)
     target_include_directories(guest_path_test PRIVATE runtime/src)
     add_test(NAME guest_path COMMAND guest_path_test)
     add_subdirectory(modkit)
-    add_executable(detours_test tests/detours_test.cpp runtime/src/detours.cpp)
+    add_executable(detours_test tests/detours_test.cpp runtime/src/mods/detours.cpp)
     target_include_directories(detours_test PRIVATE runtime/src runtime/include modkit/include)
     add_test(NAME detours COMMAND detours_test)
-    add_executable(hostnet_test tests/hostnet_test.cpp runtime/src/hle_hostnet.cpp)
+    add_executable(hostnet_test tests/hostnet_test.cpp runtime/src/hle/hle_hostnet.cpp)
     target_include_directories(hostnet_test PRIVATE runtime/src runtime/include)
     if(WIN32)
         target_link_libraries(hostnet_test PRIVATE ws2_32)
@@ -397,36 +397,36 @@ if(NX_TESTS AND NOT ANDROID)
     target_include_directories(discord_url_test PRIVATE launcher)
     add_test(NAME discord_url COMMAND discord_url_test)
     # Needs the game's RomFS: run by hand, nookkit_test <data root>/extract/romfs.
-    add_executable(nookkit_test tests/nookkit_test.cpp runtime/src/nookkit.cpp runtime/src/online_flows.cpp
-        runtime/src/byml.cpp)
+    add_executable(nookkit_test tests/nookkit_test.cpp runtime/src/mods/nookkit.cpp runtime/src/net/online_flows.cpp
+        runtime/src/mods/byml.cpp)
     target_include_directories(nookkit_test PRIVATE runtime/src runtime/include "${NX_GEN_INC}")
     target_link_libraries(nookkit_test PRIVATE libzstd_static)
     # Needs the game's RomFS: run by hand, glyph_font_test <data root>/extract/romfs [<out>].
-    add_executable(glyph_font_test tests/glyph_font_test.cpp runtime/src/glyph_font.cpp runtime/src/nookkit.cpp
-        runtime/src/online_flows.cpp runtime/src/byml.cpp)
+    add_executable(glyph_font_test tests/glyph_font_test.cpp runtime/src/input/glyph_font.cpp runtime/src/mods/nookkit.cpp
+        runtime/src/net/online_flows.cpp runtime/src/mods/byml.cpp)
     target_include_directories(glyph_font_test PRIVATE runtime/src runtime/include "${NX_GEN_INC}")
     target_link_libraries(glyph_font_test PRIVATE libzstd_static)
-    add_executable(byml_test tests/byml_test.cpp runtime/src/byml.cpp)
+    add_executable(byml_test tests/byml_test.cpp runtime/src/mods/byml.cpp)
     target_include_directories(byml_test PRIVATE runtime/src)
     add_test(NAME byml COMMAND byml_test)
     # Needs the game's RomFS: run by hand, byml_dump_test <data root>/extract/romfs.
-    add_executable(byml_dump_test tests/byml_dump_test.cpp runtime/src/byml.cpp)
+    add_executable(byml_dump_test tests/byml_dump_test.cpp runtime/src/mods/byml.cpp)
     target_include_directories(byml_dump_test PRIVATE runtime/src)
-    add_executable(online_flows_test tests/online_flows_test.cpp runtime/src/online_flows.cpp runtime/src/byml.cpp)
+    add_executable(online_flows_test tests/online_flows_test.cpp runtime/src/net/online_flows.cpp runtime/src/mods/byml.cpp)
     target_include_directories(online_flows_test PRIVATE runtime/src runtime/include "${NX_GEN_INC}")
     add_test(NAME online_flows COMMAND online_flows_test)
-    add_executable(online_join_test tests/online_join_test.cpp runtime/src/online_join.cpp)
+    add_executable(online_join_test tests/online_join_test.cpp runtime/src/net/online_join.cpp)
     target_include_directories(online_join_test PRIVATE runtime/src)
     add_test(NAME online_join COMMAND online_join_test)
-    add_executable(discord_join_test tests/discord_join_test.cpp runtime/src/discord_join.cpp)
+    add_executable(discord_join_test tests/discord_join_test.cpp runtime/src/net/discord_join.cpp)
     target_include_directories(discord_join_test PRIVATE runtime/src)
     add_test(NAME discord_join COMMAND discord_join_test)
-    add_executable(tiling_test tests/tiling_test.cpp runtime/src/nvn/nvn_tiling.cpp)
-    target_include_directories(tiling_test PRIVATE runtime/src/nvn)
+    add_executable(tiling_test tests/tiling_test.cpp runtime/src/nvn/texture/nvn_tiling.cpp)
+    target_include_directories(tiling_test PRIVATE runtime/src)
     add_test(NAME tiling COMMAND tiling_test --selftest)
     if(UNIX)  # Android's import; POSIX calls
-        add_executable(amiibo_import_test tests/amiibo_import_test.cpp runtime/src/amiibo_import.cpp
-                       runtime/src/amiibo_decode.cpp)
+        add_executable(amiibo_import_test tests/amiibo_import_test.cpp runtime/src/nfc/amiibo_import.cpp
+                       runtime/src/nfc/amiibo_decode.cpp)
         target_include_directories(amiibo_import_test PRIVATE runtime/src)
         add_test(NAME amiibo_import COMMAND amiibo_import_test)
     endif()
@@ -444,29 +444,29 @@ if(NX_TESTS AND NOT ANDROID)
         set_tests_properties(driver_file_build PROPERTIES FIXTURES_SETUP driver_file_classes)
         set_tests_properties(driver_file PROPERTIES FIXTURES_REQUIRED driver_file_classes)
     endif()
-    add_executable(astc_test tests/astc_test.cpp runtime/src/nvn/nvn_astc.cpp)
-    target_include_directories(astc_test PRIVATE runtime/src/nvn)
+    add_executable(astc_test tests/astc_test.cpp runtime/src/nvn/texture/nvn_astc.cpp)
+    target_include_directories(astc_test PRIVATE runtime/src)
     add_test(NAME astc COMMAND astc_test --selftest)
     find_package(Vulkan QUIET)  # the GPU decoder against the CPU one: the loader, and a device to run on (else skipped)
     if(Vulkan_FOUND)
-        add_executable(astc_gpu_test tests/astc_gpu_test.cpp runtime/src/nvn/nvn_astc.cpp)
-        target_include_directories(astc_gpu_test PRIVATE runtime/src/nvn)
+        add_executable(astc_gpu_test tests/astc_gpu_test.cpp runtime/src/nvn/texture/nvn_astc.cpp)
+        target_include_directories(astc_gpu_test PRIVATE runtime/src)
         target_link_libraries(astc_gpu_test PRIVATE Vulkan::Vulkan)
         add_test(NAME astc_gpu COMMAND astc_gpu_test)
         set_tests_properties(astc_gpu PROPERTIES SKIP_RETURN_CODE 77)
-        add_executable(nan_coords_test tests/nan_coords_test.cpp runtime/src/nvn/nvn_spirv_nan.cpp)
-        target_include_directories(nan_coords_test PRIVATE runtime/src runtime/src/nvn runtime/include)
+        add_executable(nan_coords_test tests/nan_coords_test.cpp runtime/src/nvn/shaders/nvn_spirv_nan.cpp)
+        target_include_directories(nan_coords_test PRIVATE runtime/src runtime/include)
         target_link_libraries(nan_coords_test PRIVATE Vulkan::Vulkan)
         add_test(NAME nan_coords COMMAND nan_coords_test)
-        add_executable(bc_test tests/bc_test.cpp runtime/src/nvn/nvn_bc.cpp)
-        target_include_directories(bc_test PRIVATE runtime/src runtime/src/nvn runtime/include)
+        add_executable(bc_test tests/bc_test.cpp runtime/src/nvn/texture/nvn_bc.cpp)
+        target_include_directories(bc_test PRIVATE runtime/src runtime/include)
         target_link_libraries(bc_test PRIVATE Vulkan::Vulkan)
         add_test(NAME bc COMMAND bc_test)
     endif()
-    add_executable(shader_cache_test tests/shader_cache_test.cpp runtime/src/nvn/nvn_shaders.cpp
-                   runtime/src/nvn/nvn_spirv_reflect.cpp)
+    add_executable(shader_cache_test tests/shader_cache_test.cpp runtime/src/nvn/shaders/nvn_shaders.cpp
+                   runtime/src/nvn/shaders/nvn_spirv_reflect.cpp)
     target_compile_definitions(shader_cache_test PRIVATE NX_SHADERS_STANDALONE)
-    target_include_directories(shader_cache_test PRIVATE runtime/src/nvn)
+    target_include_directories(shader_cache_test PRIVATE runtime/src)
     add_test(NAME shader_cache COMMAND shader_cache_test)
     add_executable(ldn_net_test tests/ldn_net_test.cpp)
     target_include_directories(ldn_net_test PRIVATE runtime/src)
@@ -474,7 +474,7 @@ if(NX_TESTS AND NOT ANDROID)
         target_link_libraries(ldn_net_test PRIVATE ws2_32)
     endif()
     add_test(NAME ldn_net COMMAND ldn_net_test)
-    add_executable(touch_layout_test tests/touch_layout_test.cpp runtime/src/touch_layout.cpp)
+    add_executable(touch_layout_test tests/touch_layout_test.cpp runtime/src/input/touch_layout.cpp)
     target_include_directories(touch_layout_test PRIVATE runtime/src runtime/include)
     add_test(NAME touch_layout COMMAND touch_layout_test)
     add_executable(finger_queue_test tests/finger_queue_test.cpp)
@@ -503,7 +503,7 @@ if(NX_TESTS AND NOT ANDROID)
     endif()
     add_executable(memguard_rule_test tests/memguard_rule_test.cpp)
     add_test(NAME memguard_rule COMMAND memguard_rule_test)
-    add_executable(write_watch_test tests/write_watch_test.cpp runtime/src/write_watch.cpp)
+    add_executable(write_watch_test tests/write_watch_test.cpp runtime/src/platform/write_watch.cpp)
     target_include_directories(write_watch_test PRIVATE runtime/src)
     target_compile_definitions(write_watch_test PRIVATE _CRT_SECURE_NO_WARNINGS)  # as the game: getenv
     if(NOT WIN32)
@@ -541,11 +541,11 @@ endif()
 # Dear ImGui: the settings screen and the launcher. tools/setup_acnh.py downloads it into private/third_party/imgui.
 set(NX_IMGUI_DIR "${CMAKE_SOURCE_DIR}/private/third_party/imgui" CACHE PATH "Dear ImGui sources")
 
-add_library(nx_save_storage STATIC runtime/src/save_storage.cpp runtime/src/save_profiles.cpp
-    runtime/src/save_lock.cpp)
+add_library(nx_save_storage STATIC runtime/src/saves/save_storage.cpp runtime/src/saves/save_profiles.cpp
+    runtime/src/saves/save_lock.cpp)
 target_include_directories(nx_save_storage PUBLIC ${CMAKE_SOURCE_DIR}/runtime/src)
 
-add_library(nx_mod_manager STATIC runtime/src/mod_manager.cpp)
+add_library(nx_mod_manager STATIC runtime/src/mods/mod_manager.cpp)
 target_include_directories(nx_mod_manager PUBLIC ${CMAKE_SOURCE_DIR}/runtime/src)
 target_link_libraries(nx_mod_manager PUBLIC nx_save_storage)
 if(WIN32)
@@ -599,7 +599,7 @@ endfunction()
 include(runtime/abi_text.cmake)
 set(NX_ABI_TEXT "")
 set(NX_ABI_TEXT_IOS "")
-foreach(h include/nx/cpu.h include/nx/module.h include/nx/fps.h src/game_abi.cpp)
+foreach(h include/nx/cpu.h include/nx/module.h include/nx/fps.h src/core/game_abi.cpp)
     file(READ "${CMAKE_SOURCE_DIR}/runtime/${h}" t)
     set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${CMAKE_SOURCE_DIR}/runtime/${h}")
     nx_abi_text_code("//" "${t}" ios)
@@ -726,134 +726,134 @@ foreach(mod ${NX_MODULES})
 endforeach()
 
 set(NX_RUNTIME_SOURCES
-    runtime/src/game_folder.cpp
-    runtime/src/main.cpp
-    runtime/src/sampler.cpp
-    runtime/src/detours.cpp
-    runtime/src/loader.cpp
-    runtime/src/bug_report.cpp
-    runtime/src/memory.cpp
-    runtime/src/kernel.cpp
-    runtime/src/kernel_watch.cpp
-    runtime/src/ipc.cpp
-    runtime/src/svc_hid.cpp
-    runtime/src/svc_am.cpp
-    runtime/src/svc_set.cpp
-    runtime/src/svc_misc.cpp
-    runtime/src/svc_time.cpp
-    runtime/src/svc_process.cpp
-    runtime/src/hle_fs.cpp
-    runtime/src/svc_account.cpp
-    runtime/src/svc_nfp.cpp
-    runtime/src/users.cpp
-    runtime/src/hle_ro.cpp
-    runtime/src/hle_vi.cpp
-    runtime/src/hle_hid.cpp
-    runtime/src/hle_hid_system_nfc.cpp
-    runtime/src/hle_net.cpp
-    runtime/src/hle_web.cpp
-    runtime/src/hle_hostnet.cpp
-    runtime/src/hle_ldn.cpp
-    runtime/src/hle_vsock.cpp
-    runtime/src/ldn_link.cpp
-    runtime/src/ldn_lan.cpp
-    runtime/src/ldn_room.cpp
-    runtime/src/ldn_room_join.cpp
-    runtime/src/rustendo_client.cpp
-    runtime/src/rustendo.cpp
-    runtime/src/rustendo_http.cpp
-    runtime/src/run_process.cpp
-    runtime/src/hle_audio.cpp
-    runtime/src/hle_pl.cpp
-    runtime/src/hle_album.cpp
-    runtime/src/hle_jpeg.cpp
-    runtime/src/hle_nfp.cpp
-    runtime/src/nfp_host.cpp
-    runtime/src/acnh_amiibo_hook.cpp
-    runtime/src/amiibo_decode.cpp
-    runtime/src/hle_time.cpp
-    runtime/src/hle_bcat.cpp
-    runtime/src/hle_movie.cpp
-    runtime/src/hle_friends.cpp
-    runtime/src/hle_ngc.cpp
-    runtime/src/config.cpp
-    runtime/src/fps.cpp
-    runtime/src/game_clock.cpp
-    runtime/src/mod_fetch.cpp
-    runtime/src/discord_presence.cpp
-    runtime/src/glyphs.cpp
-    runtime/src/glyph_font.cpp
-    runtime/src/input_script.cpp
-    runtime/src/touch_layout.cpp
-    runtime/src/perf_hint.cpp
-    runtime/src/thermal.cpp
-    runtime/src/frame_stats.cpp
-    runtime/src/write_watch.cpp
-    runtime/src/nvn/nvn_caps.cpp
-    runtime/src/nvn/nvn_renderpass.cpp
-    runtime/src/nvn/nvn_gpu_busy.cpp
-    runtime/src/nvn/nvn_checkpoints.cpp
-    runtime/src/nvn/nvn_janitor.cpp
-    runtime/src/nvn/nvn_trace.cpp
-    runtime/src/nvn/nvn_device.cpp
-    runtime/src/nvn/nvn_objects.cpp
-    runtime/src/nvn/nvn_incarnation.cpp
-    runtime/src/nvn/nvn_texture_layout.cpp
-    runtime/src/nvn/nvn_program.cpp
-    runtime/src/nvn/nvn_queue.cpp
-    runtime/src/nvn/nvn_cmd.cpp
-    runtime/src/nvn/nvn_state.cpp
-    runtime/src/nvn/nvn_format.cpp
-    runtime/src/nvn/nvn_enums.cpp
-    runtime/src/nvn/nvn_sampler.cpp
-    runtime/src/nvn/nvn_sampler_objects.cpp
-    runtime/src/nvn/nvn_draw_state.cpp
-    runtime/src/nvn/nvn_raster.cpp
-    runtime/src/nvn/nvn_worker.cpp
-    runtime/src/nvn/nvn_shaders.cpp
-    runtime/src/nvn/nvn_spirv_reflect.cpp
-    runtime/src/nvn/nvn_tiling.cpp
-    runtime/src/nvn/nvn_vk.cpp
-    runtime/src/nvn/nvn_gpu_pick.cpp
-    runtime/src/nvn/nvn_image.cpp
-    runtime/src/nvn/nvn_frames.cpp
-    runtime/src/nvn/nvn_dedup.cpp
-    runtime/src/nvn/nvn_written.cpp
-    runtime/src/nvn/nvn_zero_copy.cpp
-    runtime/src/nvn/nvn_replay.cpp
-    runtime/src/nvn/nvn_debug.cpp
-    runtime/src/nvn/nvn_binds.cpp
-    runtime/src/nvn/nvn_copy.cpp
-    runtime/src/nvn/nvn_pipeline.cpp
-    runtime/src/nvn/nvn_dummy.cpp
-    runtime/src/nvn/nvn_pipeline_cache.cpp
-    runtime/src/nvn/nvn_pipeline_builder.cpp
-    runtime/src/nvn/nvn_upload.cpp
-    runtime/src/nvn/nvn_astc.cpp
-    runtime/src/nvn/nvn_spirv_patch.cpp
-    runtime/src/nvn/nvn_spirv_clip.cpp
-    runtime/src/nvn/nvn_spirv_point.cpp
-    runtime/src/nvn/nvn_spirv_nan.cpp
-    runtime/src/nvn/nvn_spirv_fragcoord.cpp
-    runtime/src/nvn/nvn_spirv_instance.cpp
-    runtime/src/nvn/nvn_spirv_alpha.cpp
-    runtime/src/nvn/nvn_spirv_clamp.cpp
-    runtime/src/nvn/nvn_spirv_motion.cpp
-    runtime/src/nvn/nvn_screenshot.cpp
-    runtime/src/nvn/nvn_vk_defer.cpp
-    runtime/src/nvn/nvn_ultrawide.cpp
-    runtime/src/nvn/nvn_present.cpp
-    runtime/src/nvn/nvn_framegen.cpp
-    runtime/src/nvn/nvn_temporal.cpp
-    runtime/src/nvn/nvn_temporal_dlss.cpp
-    runtime/src/nvn/nvn_bc.cpp
-    runtime/src/nvn/nvn_draw.cpp
-    runtime/src/nvn/nvn_sets.cpp
-    runtime/src/nvn/nvn_clears.cpp
-    runtime/src/nvn/nvn_mask_clear.cpp
-    runtime/src/nvn/nvn_draw_trace.cpp
-    runtime/src/nvn/nvn_parallel.cpp
-    runtime/src/vk_gen.cpp
+    runtime/src/core/game_folder.cpp
+    runtime/src/core/main.cpp
+    runtime/src/diag/sampler.cpp
+    runtime/src/mods/detours.cpp
+    runtime/src/core/loader.cpp
+    runtime/src/diag/bug_report.cpp
+    runtime/src/platform/memory.cpp
+    runtime/src/core/kernel.cpp
+    runtime/src/core/kernel_watch.cpp
+    runtime/src/hle/ipc.cpp
+    runtime/src/hle/svc_hid.cpp
+    runtime/src/hle/svc_am.cpp
+    runtime/src/hle/svc_set.cpp
+    runtime/src/hle/svc_misc.cpp
+    runtime/src/hle/svc_time.cpp
+    runtime/src/hle/svc_process.cpp
+    runtime/src/hle/hle_fs.cpp
+    runtime/src/hle/svc_account.cpp
+    runtime/src/hle/svc_nfp.cpp
+    runtime/src/core/users.cpp
+    runtime/src/hle/hle_ro.cpp
+    runtime/src/hle/hle_vi.cpp
+    runtime/src/hle/hle_hid.cpp
+    runtime/src/hle/hle_hid_system_nfc.cpp
+    runtime/src/hle/hle_net.cpp
+    runtime/src/hle/hle_web.cpp
+    runtime/src/hle/hle_hostnet.cpp
+    runtime/src/hle/hle_ldn.cpp
+    runtime/src/hle/hle_vsock.cpp
+    runtime/src/net/ldn_link.cpp
+    runtime/src/net/ldn_lan.cpp
+    runtime/src/net/ldn_room.cpp
+    runtime/src/net/ldn_room_join.cpp
+    runtime/src/net/rustendo_client.cpp
+    runtime/src/net/rustendo.cpp
+    runtime/src/net/rustendo_http.cpp
+    runtime/src/util/run_process.cpp
+    runtime/src/hle/hle_audio.cpp
+    runtime/src/hle/hle_pl.cpp
+    runtime/src/hle/hle_album.cpp
+    runtime/src/hle/hle_jpeg.cpp
+    runtime/src/hle/hle_nfp.cpp
+    runtime/src/nfc/nfp_host.cpp
+    runtime/src/nfc/acnh_amiibo_hook.cpp
+    runtime/src/nfc/amiibo_decode.cpp
+    runtime/src/hle/hle_time.cpp
+    runtime/src/hle/hle_bcat.cpp
+    runtime/src/hle/hle_movie.cpp
+    runtime/src/hle/hle_friends.cpp
+    runtime/src/hle/hle_ngc.cpp
+    runtime/src/core/config.cpp
+    runtime/src/core/fps.cpp
+    runtime/src/core/game_clock.cpp
+    runtime/src/mods/mod_fetch.cpp
+    runtime/src/net/discord_presence.cpp
+    runtime/src/input/glyphs.cpp
+    runtime/src/input/glyph_font.cpp
+    runtime/src/input/input_script.cpp
+    runtime/src/input/touch_layout.cpp
+    runtime/src/platform/perf_hint.cpp
+    runtime/src/platform/thermal.cpp
+    runtime/src/diag/frame_stats.cpp
+    runtime/src/platform/write_watch.cpp
+    runtime/src/nvn/vk/nvn_caps.cpp
+    runtime/src/nvn/vk/nvn_renderpass.cpp
+    runtime/src/nvn/debug/nvn_gpu_busy.cpp
+    runtime/src/nvn/debug/nvn_checkpoints.cpp
+    runtime/src/nvn/vk/nvn_janitor.cpp
+    runtime/src/nvn/debug/nvn_trace.cpp
+    runtime/src/nvn/api/nvn_device.cpp
+    runtime/src/nvn/api/nvn_objects.cpp
+    runtime/src/nvn/texture/nvn_incarnation.cpp
+    runtime/src/nvn/texture/nvn_texture_layout.cpp
+    runtime/src/nvn/shaders/nvn_program.cpp
+    runtime/src/nvn/api/nvn_queue.cpp
+    runtime/src/nvn/api/nvn_cmd.cpp
+    runtime/src/nvn/api/nvn_state.cpp
+    runtime/src/nvn/texture/nvn_format.cpp
+    runtime/src/nvn/api/nvn_enums.cpp
+    runtime/src/nvn/texture/nvn_sampler.cpp
+    runtime/src/nvn/texture/nvn_sampler_objects.cpp
+    runtime/src/nvn/replay/nvn_draw_state.cpp
+    runtime/src/nvn/api/nvn_raster.cpp
+    runtime/src/nvn/replay/nvn_worker.cpp
+    runtime/src/nvn/shaders/nvn_shaders.cpp
+    runtime/src/nvn/shaders/nvn_spirv_reflect.cpp
+    runtime/src/nvn/texture/nvn_tiling.cpp
+    runtime/src/nvn/vk/nvn_vk.cpp
+    runtime/src/nvn/vk/nvn_gpu_pick.cpp
+    runtime/src/nvn/texture/nvn_image.cpp
+    runtime/src/nvn/vk/nvn_frames.cpp
+    runtime/src/nvn/texture/nvn_dedup.cpp
+    runtime/src/nvn/texture/nvn_written.cpp
+    runtime/src/nvn/texture/nvn_zero_copy.cpp
+    runtime/src/nvn/replay/nvn_replay.cpp
+    runtime/src/nvn/debug/nvn_debug.cpp
+    runtime/src/nvn/api/nvn_binds.cpp
+    runtime/src/nvn/texture/nvn_copy.cpp
+    runtime/src/nvn/vk/nvn_pipeline.cpp
+    runtime/src/nvn/texture/nvn_dummy.cpp
+    runtime/src/nvn/vk/nvn_pipeline_cache.cpp
+    runtime/src/nvn/vk/nvn_pipeline_builder.cpp
+    runtime/src/nvn/texture/nvn_upload.cpp
+    runtime/src/nvn/texture/nvn_astc.cpp
+    runtime/src/nvn/shaders/nvn_spirv_patch.cpp
+    runtime/src/nvn/shaders/nvn_spirv_clip.cpp
+    runtime/src/nvn/shaders/nvn_spirv_point.cpp
+    runtime/src/nvn/shaders/nvn_spirv_nan.cpp
+    runtime/src/nvn/shaders/nvn_spirv_fragcoord.cpp
+    runtime/src/nvn/shaders/nvn_spirv_instance.cpp
+    runtime/src/nvn/shaders/nvn_spirv_alpha.cpp
+    runtime/src/nvn/shaders/nvn_spirv_clamp.cpp
+    runtime/src/nvn/shaders/nvn_spirv_motion.cpp
+    runtime/src/nvn/present/nvn_screenshot.cpp
+    runtime/src/nvn/vk/nvn_vk_defer.cpp
+    runtime/src/nvn/present/nvn_ultrawide.cpp
+    runtime/src/nvn/present/nvn_present.cpp
+    runtime/src/nvn/present/nvn_framegen.cpp
+    runtime/src/nvn/present/nvn_temporal.cpp
+    runtime/src/nvn/present/nvn_temporal_dlss.cpp
+    runtime/src/nvn/texture/nvn_bc.cpp
+    runtime/src/nvn/replay/nvn_draw.cpp
+    runtime/src/nvn/replay/nvn_sets.cpp
+    runtime/src/nvn/replay/nvn_clears.cpp
+    runtime/src/nvn/replay/nvn_mask_clear.cpp
+    runtime/src/nvn/debug/nvn_draw_trace.cpp
+    runtime/src/nvn/replay/nvn_parallel.cpp
+    runtime/src/nvn/vk/vk_gen.cpp
 )
 file(GLOB NX_GAME_SOURCES CONFIGURE_DEPENDS "${NX_GAME_DIR}/*.cpp")
 list(APPEND NX_RUNTIME_SOURCES ${NX_GAME_SOURCES})
@@ -868,9 +868,9 @@ endif()
 if(ANDROID)
     # NativeActivity app: libacnh.so, entry android_main (android_native_app_glue).
     set(GLUE "${ANDROID_NDK}/sources/android/native_app_glue")
-    add_library(acnh SHARED ${NX_RUNTIME_SOURCES} runtime/src/platform_android.cpp runtime/src/amiibo_import.cpp
-        runtime/src/platform_android_input.cpp runtime/src/platform_android_audio.cpp runtime/src/memguard_android.cpp
-        runtime/src/platform_android_rumble.cpp runtime/src/android_java.cpp
+    add_library(acnh SHARED ${NX_RUNTIME_SOURCES} runtime/src/platform/platform_android.cpp runtime/src/nfc/amiibo_import.cpp
+        runtime/src/platform/platform_android_input.cpp runtime/src/platform/platform_android_audio.cpp runtime/src/platform/memguard_android.cpp
+        runtime/src/platform/platform_android_rumble.cpp runtime/src/platform/android_java.cpp
         "${GLUE}/android_native_app_glue.c")
     target_include_directories(acnh PRIVATE runtime/include runtime/src "${NX_GAME_DIR}" "${NX_VULKAN_SDK}/include" "${GLUE}")
     # Our ANativeActivity_onCreate (platform_android.cpp) runs first, on the UI thread, then calls the glue's.
@@ -915,7 +915,7 @@ if(ANDROID)
     # The game's code: libacnh_game.so, linked against the app's library for the few functions it calls (nx::call,
     # svc, mrs, ...: NX_GAME_API). Never in the APK; tools/android/build_android.sh leaves it beside, for the game folder.
     if(NX_GAME_LIBS AND NOT NX_ANDROID_GAME_IN_APP)
-        add_library(acnh_game SHARED runtime/src/game_abi.cpp)
+        add_library(acnh_game SHARED runtime/src/core/game_abi.cpp)
         target_include_directories(acnh_game PRIVATE runtime/include)
         target_compile_options(acnh_game PRIVATE -fvisibility=hidden -march=armv8.2-a+crypto)
         target_compile_definitions(acnh_game PRIVATE NX_GAME_ABI="${NX_GAME_ABI}")
@@ -927,8 +927,8 @@ elseif(APPLE)
     # (brew install sdl3 vulkan-headers vulkan-loader molten-vk).
     find_package(SDL3 REQUIRED CONFIG)
     find_path(NX_VULKAN_INCLUDE vulkan/vulkan.h HINTS /opt/homebrew/include /usr/local/include)
-    add_executable(acnh ${NX_RUNTIME_SOURCES} runtime/src/platform_mac.cpp runtime/src/memguard_mac.cpp runtime/src/cpu_profile.cpp
-                   runtime/src/app_icon.cpp)
+    add_executable(acnh ${NX_RUNTIME_SOURCES} runtime/src/platform/platform_mac.cpp runtime/src/platform/memguard_mac.cpp runtime/src/diag/cpu_profile.cpp
+                   runtime/src/platform/app_icon.cpp)
     target_include_directories(acnh PRIVATE runtime/include runtime/src "${NX_GAME_DIR}" "${NX_VULKAN_INCLUDE}")
     target_link_libraries(acnh PRIVATE SDL3::SDL3)
     if(NX_IOS_BUILD)
@@ -942,7 +942,7 @@ elseif(APPLE)
             MACOSX_BUNDLE_BUNDLE_VERSION "${NX_IOS_VERSION}"
             BUILD_RPATH "@executable_path/Frameworks" INSTALL_RPATH "@executable_path/Frameworks")
         # The Metal backend, as it is built (docs/NATIVE_METAL.md): for now its shader check (NX_METAL_CHECK).
-        target_sources(acnh PRIVATE runtime/src/mtl/mtl_check.mm runtime/src/platform_ios_touch.cpp)
+        target_sources(acnh PRIVATE runtime/src/mtl/mtl_check.mm runtime/src/platform/platform_ios_touch.cpp)
         target_compile_definitions(acnh PRIVATE NX_METAL=1)
         target_link_libraries(acnh PRIVATE nx_mtl)
         # nxnative's NVN -> Metal layer ([video] backend = metal; runtime/src/mtl/nxn_bridge.cpp, docs/NATIVE_METAL.md):
@@ -993,7 +993,7 @@ elseif(APPLE)
         target_compile_definitions(acnh PRIVATE NX_GAME_DYNAMIC NX_GAME_ABI="${NX_GAME_ABI}")
         set_target_properties(acnh PROPERTIES ENABLE_EXPORTS ON)
         if(NX_GAME_LIBS)
-            add_library(acnh_game SHARED runtime/src/game_abi.cpp)
+            add_library(acnh_game SHARED runtime/src/core/game_abi.cpp)
             target_include_directories(acnh_game PRIVATE runtime/include)
             target_compile_options(acnh_game PRIVATE -fvisibility=hidden)
             target_compile_definitions(acnh_game PRIVATE NX_GAME_ABI="${NX_GAME_ABI}")
@@ -1012,8 +1012,8 @@ elseif(UNIX)
     find_package(SDL3 REQUIRED CONFIG)
     find_package(Threads REQUIRED)
     find_path(NX_VULKAN_INCLUDE vulkan/vulkan.h HINTS "${NX_VULKAN_SDK}/include" /usr/include /usr/local/include)
-    add_executable(acnh ${NX_RUNTIME_SOURCES} runtime/src/platform_linux.cpp runtime/src/memguard_linux.cpp runtime/src/cpu_profile.cpp
-                   runtime/src/app_icon.cpp)
+    add_executable(acnh ${NX_RUNTIME_SOURCES} runtime/src/platform/platform_linux.cpp runtime/src/platform/memguard_linux.cpp runtime/src/diag/cpu_profile.cpp
+                   runtime/src/platform/app_icon.cpp)
     target_include_directories(acnh PRIVATE runtime/include runtime/src "${NX_GAME_DIR}" "${NX_VULKAN_INCLUDE}")
     target_link_libraries(acnh PRIVATE SDL3::SDL3 Threads::Threads ${CMAKE_DL_LIBS})
     target_compile_options(acnh PRIVATE -fvisibility=hidden -march=${NX_X86_MARCH} -ffp-contract=off)
@@ -1026,7 +1026,7 @@ elseif(UNIX)
             foreach(lib ${NX_GAME_LIBS})
                 set_target_properties(${lib} PROPERTIES POSITION_INDEPENDENT_CODE ON)
             endforeach()
-            add_library(acnh_game SHARED runtime/src/game_abi.cpp)
+            add_library(acnh_game SHARED runtime/src/core/game_abi.cpp)
             target_include_directories(acnh_game PRIVATE runtime/include)
             target_compile_options(acnh_game PRIVATE -fvisibility=hidden)
             target_compile_definitions(acnh_game PRIVATE NX_GAME_ABI="${NX_GAME_ABI}")
@@ -1045,8 +1045,8 @@ else()
     # Vulkan loader of the GPU driver. Vulkan headers: NX_VULKAN_INCLUDE (the setup's Vulkan-Headers) or the LunarG SDK.
     find_package(SDL3 REQUIRED CONFIG)
     find_path(NX_VULKAN_INCLUDE vulkan/vulkan.h HINTS "${NX_VULKAN_SDK}/Include")
-    add_executable(acnh ${NX_RUNTIME_SOURCES} runtime/src/platform_win.cpp runtime/src/platform_sdl.cpp
-                   runtime/src/app_icon.cpp assets/projecthorizons.manifest runtime/src/memguard_win.cpp)
+    add_executable(acnh ${NX_RUNTIME_SOURCES} runtime/src/platform/platform_win.cpp runtime/src/platform/platform_sdl.cpp
+                   runtime/src/platform/app_icon.cpp assets/projecthorizons.manifest runtime/src/platform/memguard_win.cpp)
     nx_add_windows_rc(acnh assets/projecthorizons.rc)
     # Parsing these again took most of the runtime's compile time. Each file still includes what it uses: the other
     # platforms build without this.
@@ -1168,13 +1168,13 @@ else()
     message(STATUS "Dear ImGui not found in ${NX_IMGUI_DIR}: no settings screen")
     target_sources(acnh PRIVATE runtime/src/ui/ui_stub.cpp)
 endif()
-target_sources(acnh PRIVATE runtime/src/saves.cpp)
+target_sources(acnh PRIVATE runtime/src/saves/saves.cpp)
 
-# Luau mods (modkit/README.md): runtime/src/mods.cpp is modkit's host here.
+# Luau mods (modkit/README.md): runtime/src/mods/mods.cpp is modkit's host here.
 if(NOT TARGET modkit)
     add_subdirectory(modkit)
 endif()
-target_sources(acnh PRIVATE runtime/src/mods.cpp)
+target_sources(acnh PRIVATE runtime/src/mods/mods.cpp)
 target_link_libraries(acnh PRIVATE modkit)
 modkit_embed(acnh modkit_libs.h "struct=${CMAKE_SOURCE_DIR}/modkit/lib/struct.luau"
     "acnh=${CMAKE_SOURCE_DIR}/modkit/acnh/acnh.luau"
@@ -1186,14 +1186,14 @@ modkit_embed(acnh modkit_libs.h "struct=${CMAKE_SOURCE_DIR}/modkit/lib/struct.lu
     "acnh/types-3.0.3=${CMAKE_SOURCE_DIR}/modkit/acnh/types-3.0.3.luau")
 
 target_link_libraries(acnh PRIVATE nx_save_storage)
-target_sources(acnh PRIVATE runtime/src/hle_olsc.cpp)  # the Island Backup, kept with the saves (saves.cpp)
+target_sources(acnh PRIVATE runtime/src/hle/hle_olsc.cpp)  # the Island Backup, kept with the saves (saves.cpp)
 
 # Mbed TLS (fetched above): the game's nn::ssl connections.
-target_sources(acnh PRIVATE runtime/src/hle_ssl.cpp runtime/src/hle_npns.cpp runtime/src/rustendo_status.cpp
-    runtime/src/save_unlink.cpp runtime/src/nex_watch.cpp runtime/src/host_ping.cpp)
+target_sources(acnh PRIVATE runtime/src/hle/hle_ssl.cpp runtime/src/hle/hle_npns.cpp runtime/src/net/rustendo_status.cpp
+    runtime/src/saves/save_unlink.cpp runtime/src/net/nex_watch.cpp runtime/src/net/host_ping.cpp)
 target_link_libraries(acnh PRIVATE mbedtls mbedx509 mbedcrypto)
-target_sources(acnh PRIVATE runtime/src/nookkit.cpp runtime/src/byml.cpp runtime/src/online_flows.cpp
-    runtime/src/online_join.cpp runtime/src/discord_join.cpp)
+target_sources(acnh PRIVATE runtime/src/mods/nookkit.cpp runtime/src/mods/byml.cpp runtime/src/net/online_flows.cpp
+    runtime/src/net/online_join.cpp runtime/src/net/discord_join.cpp)
 target_include_directories(acnh PRIVATE "${NX_GEN_INC}")  # online_flow.inc
 target_link_libraries(acnh PRIVATE libzstd_static enet)
 if(WIN32)
@@ -1217,8 +1217,8 @@ if(NOT NX_GIT_DESCRIBE)
 endif()
 # Only on the files that show it, so a new commit recompiles those alone (CI's compiler cache, build.yml); config.cpp
 # is config_test's too, which has its own.
-set_property(SOURCE runtime/src/config.cpp runtime/src/bug_report.cpp runtime/src/ui/settings.cpp
-             runtime/src/platform_sdl.cpp runtime/src/platform_linux.cpp runtime/src/platform_mac.cpp APPEND PROPERTY
+set_property(SOURCE runtime/src/core/config.cpp runtime/src/diag/bug_report.cpp runtime/src/ui/settings.cpp
+             runtime/src/platform/platform_sdl.cpp runtime/src/platform/platform_linux.cpp runtime/src/platform/platform_mac.cpp APPEND PROPERTY
              COMPILE_DEFINITIONS $<$<STREQUAL:$<TARGET_PROPERTY:NAME>,acnh>:NX_VERSION_STRING="${NX_GIT_DESCRIBE}">)
 
 if(WIN32)
@@ -1235,7 +1235,7 @@ if("subsdk0" IN_LIST NX_MODULES AND NOT NX_GAME_FROM_FOLDER)
     target_compile_definitions(acnh PRIVATE NX_HAS_SUBSDK0)
 endif()
 
-# libvpx and libvorbis decode VP8/VP9 + Vorbis movies (runtime/src/hle_movie.cpp; ACNH's opening movie). From the
+# libvpx and libvorbis decode VP8/VP9 + Vorbis movies (runtime/src/hle/hle_movie.cpp; ACNH's opening movie). From the
 # system: apt install libvpx-dev libvorbis-dev, brew install libvpx libvorbis. Without libvpx the movies play with
 # black frames; without libvorbis the SDK's own Vorbis decoder is used.
 find_package(PkgConfig QUIET)

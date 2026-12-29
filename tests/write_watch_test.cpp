@@ -1,4 +1,4 @@
-// The write watches (runtime/src/write_watch.cpp): a range (on Windows in MEM_WRITE_WATCH memory, as platform_win.cpp
+// The write watches (runtime/src/platform/write_watch.cpp): a range (on Windows in MEM_WRITE_WATCH memory, as platform_win.cpp
 // reserves the guest's) reports the pages written between takes; elsewhere also those written during one. Built by
 // CMake with -DNX_TESTS=ON (ctest). Exit code 0: passed.
 #include <algorithm>
@@ -17,7 +17,7 @@
 #include <unistd.h>
 #endif
 
-#include "platform.h"
+#include "platform/platform.h"
 
 #ifndef _WIN32
 static void on_fault(int sig, siginfo_t* info, void*) {

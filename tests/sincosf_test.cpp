@@ -5,7 +5,7 @@
 #include <cstdio>
 #include <initializer_list>
 
-#include "sincosf.h"
+#include "platform/sincosf.h"
 
 int main() {
     constexpr uint64_t kSdk[2] = {0xdd73ae03b7cda1d8, 0x8f03cf75033d3b4e};

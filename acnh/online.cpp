@@ -1,4 +1,4 @@
-// Online play from outside the game (Discord): the player's session read each frame for runtime/src/online_join.h, and
+// Online play from outside the game (Discord): the player's session read each frame for runtime/src/net/online_join.h, and
 // our flows (acnh/eventflow/PH_Online.evfl) started from code, as the game starts its own system flows.
 #include <chrono>
 #include <cstddef>
@@ -11,13 +11,13 @@
 #include <nx/runtime.h>
 
 #include "acnh_types.h"
-#include "config.h"
+#include "core/config.h"
 #include "game_call.h"
-#include "hle_ldn.h"
-#include "mods.h"
-#include "online_flows.h"
-#include "online_join.h"
-#include "rustendo.h"
+#include "hle/hle_ldn.h"
+#include "mods/mods.h"
+#include "net/online_flows.h"
+#include "net/online_join.h"
+#include "net/rustendo.h"
 
 namespace nx {
 

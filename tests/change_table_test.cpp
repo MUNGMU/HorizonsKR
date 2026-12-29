@@ -1,4 +1,4 @@
-// What the replay keeps from submit to submit (runtime/src/nvn/nvn_change_table.h) against a fresh look at each submit's
+// What the replay keeps from submit to submit (runtime/src/nvn/replay/nvn_change_table.h) against a fresh look at each submit's
 // mark, through random changes before, between and during submits. Exit code 0: a kept answer is always the fresh one.
 #include <algorithm>
 #include <cstdio>
@@ -7,7 +7,7 @@
 #include <utility>
 #include <vector>
 
-#include "nvn_change_table.h"
+#include "nvn/replay/nvn_change_table.h"
 
 using nx::nvn::ChangeTable;
 

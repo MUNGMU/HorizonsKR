@@ -1,4 +1,4 @@
-// NookKit JSON patches (runtime/src/nookkit.cpp) on the game's own files:
+// NookKit JSON patches (runtime/src/mods/nookkit.cpp) on the game's own files:
 //   nookkit_test <romfs> [<bcsv> <byml>]   (the RomFS with the update applied, e.g. <data root>/extract/romfs)
 // Every msbt of the USen archives rebuilds to its own bytes; a message patch replaces a message and adds one, also in
 // an msbt that is in a folder of its archive; a bcsv patch replaces and adds rows; a pack patch replaces a BYML; bad
@@ -12,7 +12,7 @@
 #include <map>
 #include <string>
 
-#include "nookkit.h"
+#include "mods/nookkit.h"
 
 namespace nx {
 void log(const char* fmt, ...) {

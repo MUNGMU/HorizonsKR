@@ -1,9 +1,9 @@
-// The PC keyboard's keys on the pad (runtime/src/pad_keys.h). Standalone:
+// The PC keyboard's keys on the pad (runtime/src/input/pad_keys.h). Standalone:
 //   c++ -std=c++20 -Iruntime/src -Iruntime/include tests/pad_keys_test.cpp
 // or through CMake (-DNX_TESTS=ON, ctest). Exit code 0: every case passed.
 #include <cstdio>
 
-#include "pad_keys.h"
+#include "input/pad_keys.h"
 
 using nx::plat::PadKeys;
 

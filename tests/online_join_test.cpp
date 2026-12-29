@@ -1,9 +1,9 @@
-// The join waiting for the game (runtime/src/online_join.cpp): Discord posts it from its thread, the game takes it
+// The join waiting for the game (runtime/src/net/online_join.cpp): Discord posts it from its thread, the game takes it
 // once; one that waited more than 5 minutes is dropped.
 #include <cstdio>
 #include <string>
 
-#include "online_join.h"
+#include "net/online_join.h"
 
 using namespace std::chrono;
 

@@ -11,7 +11,7 @@
 
 #include "inputs.h"
 #include "io_util.h"
-#include "sha256.h"
+#include "util/sha256.h"
 
 namespace nx::prepare {
 

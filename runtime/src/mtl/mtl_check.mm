@@ -19,7 +19,7 @@
 #include <nx/runtime.h>
 
 #include "mtl/mtl_shaders.h"
-#include "platform.h"
+#include "platform/platform.h"
 
 namespace nx::mtl {
 namespace {

@@ -1,4 +1,4 @@
-// ACNH's drawn touch controls (runtime/src/touch_layout.cpp): the right stick on by default only where it is clear of
+// ACNH's drawn touch controls (runtime/src/input/touch_layout.cpp): the right stick on by default only where it is clear of
 // the buttons and of the stick's half, buttons and saved layouts as without it; and where
 // a touch on no control goes. Exit 0 when all pass.
 #include <algorithm>
@@ -10,8 +10,8 @@
 #include <string>
 #include <vector>
 
-#include "config.h"
-#include "touch_layout.h"
+#include "core/config.h"
+#include "input/touch_layout.h"
 
 // What touch_layout.cpp reads: the settings (config.cpp's, without the file).
 namespace nx {

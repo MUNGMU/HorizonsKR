@@ -1,5 +1,5 @@
 #!/bin/bash
-# The mods every package carries (runtime/src/mod_fetch.cpp): the pt-BR fan translation (shipped in assets/mods/, with
+# The mods every package carries (runtime/src/mods/mod_fetch.cpp): the pt-BR fan translation (shipped in assets/mods/, with
 # its author's permission). Each zip is checked against its SHA-256 below, extracted into <dest>/mods/<name>/, and
 # <dest>/mods/bundle.txt lists them: the bundle's version (the zips' hashes), then every file. Downloaded zips are kept
 # in private/mods_cache/.

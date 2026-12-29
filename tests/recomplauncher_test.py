@@ -52,19 +52,19 @@ check(game["check"] == {"ids": ["01006F8002326000"]} and "0x01006F8002326000ull"
 saves = ["{data}/game/user/" + s for s in ("device_save", "device_save.size", "profiles", "save")]
 saves.append("{data}/game/users.txt")
 # players 2 to 8 (users.cpp user_create, user_save_dir): one folder each, and "*" names files only there
-users = text("runtime/src/users.cpp")
+users = text("runtime/src/core/users.cpp")
 first = re.search(r"kFirstLo = 0x([0-9A-F]+)ull, kFirstHi = 0x([0-9A-F]+)ull", users)
-count = int(re.search(r"kMaxUsers = (\d+)", text("runtime/src/users.h")).group(1))
+count = int(re.search(r"kMaxUsers = (\d+)", text("runtime/src/core/users.h")).group(1))
 check('"save_" + hex_uid(lo, hi)' in users and '"%016llx%016llx"' in users and int(first.group(1), 16) == 1, "players")
 saves += [f"{{data}}/game/user/save_{int(first.group(2), 16):016x}{k:016x}" for k in range(2, count + 1)]
 check(m["saves"] == saves, "saves")
-secret = text("runtime/src/rustendo.cpp") + users
+secret = text("runtime/src/net/rustendo.cpp") + users
 check('"rustendo_network_account.json"' in secret and '"users.txt"' in secret,
       "where the account and the players are kept")
 check([c["file"] for c in m["config"]] == [[{"path": "{data}/game/config.ini"}]], "config: config.ini alone")
 check(not any(m.get(k) for k in ("mods", "looks")), "nothing that replaces files")
 # The mods folder (mod_manager.cpp mods_root: the data root's mods/), opened, never cleared.
-check("u8_path(data_root) / \"mods\"" in text("runtime/src/mod_manager.cpp") and
+check("u8_path(data_root) / \"mods\"" in text("runtime/src/mods/mod_manager.cpp") and
       m["folders"]["mods"] == [{"path": "{data}/game/mods"}], "folders: mods")
 check(m["actions"] == [{"id": "mods", "label": "Open Mods Folder", "open": "mods"}], "actions: open the mods folder")
 
@@ -86,7 +86,7 @@ check('SDL_getenv("NX_DATA_ROOT"); updated_elsewhere()' in pages and 'getenv("RE
       "the launcher plays RecompLauncher's folder")
 check('"NX_DATA_ROOT", b.data.c_str()' in text("launcher/pipeline.cpp"), "the launcher passes the folder on")
 for system in ("linux", "mac", "win"):
-    check('getenv("NX_DATA_ROOT")' in text(f"runtime/src/platform_{system}.cpp"), f"{system} reads NX_DATA_ROOT")
+    check('getenv("NX_DATA_ROOT")' in text(f"runtime/src/platform/platform_{system}.cpp"), f"{system} reads NX_DATA_ROOT")
 check(m["prepare"]["args"] == ["{input:game}", "--update={input:update}", "--dlc={input:dlc}", "--prod-keys={input:prod}",
                                "--title-keys={input:title}", "--out", "{data}/game", "--progress"], "prepare")
 check(m["prepare"]["keeps_copy"] and m["folders"]["game"] == [{"path": "{data}/game"}], "prepared again from itself")
@@ -97,8 +97,8 @@ for arg in ('"--out"', '"--progress"', '"--dlc", "--update", "--prod-keys", "--t
 
 # Each setting's key and values are the game's own.
 ui = text("runtime/src/ui/settings_catalog.cpp")  # the settings F1 and the launcher show
-config = text("runtime/src/config.cpp")
-platform = text("runtime/src/platform.h")
+config = text("runtime/src/core/config.cpp")
+platform = text("runtime/src/platform/platform.h")
 desktop = re.findall(r'kDefaultResolution = "(\w+)"', platform)[-1]
 own = {"video.resolution": desktop, "video.fullscreen": "0", "video.show_fps": "0",
        "video.vsync": "1" if re.search(r'toggle\("video\.vsync", [^)]*, true\)', ui) else "0"}
@@ -124,7 +124,7 @@ for s in m["settings"]:
         check(sorted(values) == ["0", "1"], f"setting {s['id']}: on or off")
         continue
     if dotted == "video.fullscreen":
-        check(sorted(values) == ["0", "1"] and f'"{dotted}"' in text("runtime/src/config.cpp"), "fullscreen")
+        check(sorted(values) == ["0", "1"] and f'"{dotted}"' in text("runtime/src/core/config.cpp"), "fullscreen")
         continue
     at = ui.find(f'choice("{dotted}"')
     check(at >= 0, f"setting {s['id']}: {dotted} is a setting")

@@ -13,12 +13,12 @@
 #include <fstream>
 #include <sstream>
 
-#include "ini_file.h"
+#include "core/ini_file.h"
 #include "archive.h"
-#include "ini_key.h"
+#include "core/ini_key.h"
 #include "inputs.h"
 #include "ui/i18n.h"
-#include "library_level.h"
+#include "platform/library_level.h"
 #if defined(__ANDROID__)
 #include <dlfcn.h>
 #include <unistd.h>
@@ -461,7 +461,7 @@ BuildContents build_contents(const std::string& data) {
             if (trim(l.substr(eq + 1)) == kBuild303) c.version = "3.0.3";
         }
     }
-    // The add-on content: aoc/<index>/, linked from the game folder (runtime/src/hle_fs.cpp mounts the same folders).
+    // The add-on content: aoc/<index>/, linked from the game folder (runtime/src/hle/hle_fs.cpp mounts the same folders).
     std::error_code ec;
     for (auto& e : fs::directory_iterator(u8(data + "/aoc"), ec)) {
         if (!e.is_directory(ec)) continue;

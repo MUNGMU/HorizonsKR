@@ -9,7 +9,7 @@ combined fonts in Font/Fcpx.sarc.zs list ParkExt first, for E0A0-E153 and E200-E
 extension font (pl type 5) is not in any of them. Messages carry the characters themselves (Dialog_*: E0A0
 "A" etc.), and the key guide's labels get theirs from String_*/STR_KeyIcon.msbt (001 = E0E0 A ... 029 = E236).
 
-The runtime draws the icons it serves itself (runtime/src/glyph_font.cpp, which adds the keyboard's and shares one
+The runtime draws the icons it serves itself (runtime/src/input/glyph_font.cpp, which adds the keyboard's and shares one
 layout between all of them so that they can change while the game runs): this script draws the controller styles
 for inspection (--preview) and the shared font below.
 
@@ -21,7 +21,7 @@ from the game's own label font (*P_Seurat-B). Output, one archive per style and 
 
 with style xbox or playstation, and switch for the xbox layout only (the original glyphs, A and B swapped);
 switch with the console layout is the RomFS itself. The runtime serves the chosen archive in place of the RomFS
-one (runtime/src/glyphs.cpp), and draws it itself when it is missing (runtime/src/glyph_font.cpp, a game folder the
+one (runtime/src/input/glyphs.cpp), and draws it itself when it is missing (runtime/src/input/glyph_font.cpp, a game folder the
 launcher prepared): a change to the shapes or the plan here belongs there too. Everything written embeds game data:
 it stays in private/ and is never committed.
 
@@ -30,7 +30,7 @@ letter, not its colour. Requires fontTools and zstandard (Pillow for --preview).
 
     make_button_glyphs.py --shared-font HOST.ttf [--out private/acnh/fonts]
 
-writes instead a stand-in for the Switch shared font type 5, <out>/shared_5.ttf, where runtime/src/hle_pl.cpp looks
+writes instead a stand-in for the Switch shared font type 5, <out>/shared_5.ttf, where runtime/src/hle/hle_pl.cpp looks
 first for it: the console's own lives in a firmware archive we cannot (and must not) use, so the same shapes are
 added to a host TrueType font at the extension font's codepoints, letters from that font. It embeds the host font:
 local use only, never committed.
@@ -58,7 +58,7 @@ BFTTF_MAGIC = 0x18029A7F  # the decoded first word; the stored one is this XOR t
 K = 0.5522847498  # cubic Bezier circle constant
 
 # Which physical button presses each of the game's face buttons, per input.layout. This follows sample_input in
-# runtime/src/platform_sdl.cpp: the xbox layout swaps A and B only (confirm on the bottom), X and Y keep their
+# runtime/src/platform/platform_sdl.cpp: the xbox layout swaps A and B only (confirm on the bottom), X and Y keep their
 # Switch positions. Change it here if the runtime's mapping changes.
 LAYOUTS = {
     "console": {"A": "east", "B": "south", "X": "north", "Y": "west"},
@@ -615,7 +615,7 @@ class SharedFont:
         return pen.glyph(), int(round(adv))
 
 def shared_font(base, out):
-    """A stand-in for the Switch shared font type 5 (runtime/src/hle_pl.cpp): base with SHARED_ICONS added."""
+    """A stand-in for the Switch shared font type 5 (runtime/src/hle/hle_pl.cpp): base with SHARED_ICONS added."""
     font = TTFont(base)
     if "glyf" not in font:
         sys.exit("base font must have TrueType (glyf) outlines")

@@ -42,7 +42,7 @@ nx_embed(NX_GL_DATA
     nx/cpu.h "${NX_PREPARE_ROOT}/runtime/include/nx/cpu.h"
     nx/module.h "${NX_PREPARE_ROOT}/runtime/include/nx/module.h"
     nx/fps.h "${NX_PREPARE_ROOT}/runtime/include/nx/fps.h"
-    game_abi.cpp "${NX_PREPARE_ROOT}/runtime/src/game_abi.cpp"
+    game_abi.cpp "${NX_PREPARE_ROOT}/runtime/src/core/game_abi.cpp"
     cpu_model.c "${NX_PREPARE_DIR}/gamelib/cpu_model.c"
     hot_counts.c "${NX_PREPARE_DIR}/gamelib/hot_counts.c"
     soft_fma.c "${NX_PREPARE_DIR}/gamelib/soft_fma.c"

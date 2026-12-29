@@ -25,7 +25,7 @@ copies it into an NVN memory pool as is. Layout (little endian, pointers are fil
         +0x60 u64 -> name, u64 -> NX header, u64 -> array of u64 mip offsets (file offsets, level 0 = data start)
   BRTD  "BRTD", u32 0, u64 size; the data follows at +0x10.
 
-Sizes are checked against runtime/src/nvn/nvn_texture_layout.cpp's formula (nvn_storage_size below is the same
+Sizes are checked against runtime/src/nvn/texture/nvn_texture_layout.cpp's formula (nvn_storage_size below is the same
 computation, with an optional forced block height). Output of --extract: <name>.tiled.bin and <name>.txt, the
 parameter line tests/tiling_test.cpp takes. Output must go under private/.
 """

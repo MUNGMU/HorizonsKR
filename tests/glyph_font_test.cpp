@@ -1,4 +1,4 @@
-// The button icon archives (runtime/src/glyph_font.cpp) from the game's own font archive:
+// The button icon archives (runtime/src/input/glyph_font.cpp) from the game's own font archive:
 //   glyph_font_test <romfs> [<out>]   (the RomFS with the update applied, e.g. <data root>/extract/romfs)
 // Every style and layout the runtime asks for builds; only ParkExt changes. With <out>, the archives are written as
 // <out>/glyphs_<style>/<layout>/romfs/Font/ScalableFont.sarc.zs, where tools/make_button_glyphs.py writes its own.
@@ -10,8 +10,8 @@
 #include <utility>
 #include <vector>
 
-#include "glyph_font.h"
-#include "nookkit.h"
+#include "input/glyph_font.h"
+#include "mods/nookkit.h"
 
 namespace nx {
 void log(const char* fmt, ...) {

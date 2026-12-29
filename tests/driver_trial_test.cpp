@@ -1,5 +1,5 @@
 // driver_trial.h: when a GPU driver that ends the game at the start is replaced, and by which.
-#include "driver_trial.h"
+#include "platform/driver_trial.h"
 
 #include <cstdio>
 #include <random>

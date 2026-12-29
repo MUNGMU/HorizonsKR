@@ -5,7 +5,7 @@
 #include "launcher.h"
 #include "nav.h"
 #include "prepare_job.h"
-#include "save_profiles.h"
+#include "saves/save_profiles.h"
 
 #include <functional>
 #include <string>

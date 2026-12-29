@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Names the functions of a CPU profile written by the runtime (NX_CPU_PROFILE, runtime/src/cpu_profile.cpp).
+"""Names the functions of a CPU profile written by the runtime (NX_CPU_PROFILE, runtime/src/diag/cpu_profile.cpp).
 
 usage: tools/cpu_profile.py <cpu_profile_<thread>.txt> [binary] [--top N]
        tools/cpu_profile.py <cpu_stacks_<thread>.txt> [binary] [--top N]: inclusive times (a function and what it

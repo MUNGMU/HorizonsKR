@@ -39,11 +39,11 @@
 extern char** environ;
 #endif
 
-#include "brand.h"
+#include "util/brand.h"
 #include "discord_url.h"
 #include "launcher.h"
-#include "run_process.h"
-#include "sha256.h"
+#include "util/run_process.h"
+#include "util/sha256.h"
 #include "shortcut.h"
 #include "update_url.h"
 

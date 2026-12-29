@@ -3,10 +3,10 @@
 // module and level. Plain C++ and the OS's process calls (posix_spawn, CreateProcessW): it runs on Android as on the desktop.
 #include "gamelib.h"
 
-#include "library_level.h"
+#include "platform/library_level.h"
 #include "branch_profile.h"
 #include "objcache.h"
-#include "sha256.h"
+#include "util/sha256.h"
 
 #include <algorithm>
 #include <cctype>
@@ -64,7 +64,7 @@ std::string u8s(const fs::path& p) {
 
 namespace {
 
-// Project Horizons' runtime headers (runtime/include/nx/cpu.h, module.h, fps.h), runtime/src/game_abi.cpp and
+// Project Horizons' runtime headers (runtime/include/nx/cpu.h, module.h, fps.h), runtime/src/core/game_abi.cpp and
 // cpu_model.c, hot_counts.c, soft_fma.c and soft_fma.h, built in (gamelib_data.inc, made by prepare/prepare.cmake)
 struct Embedded {
     const char* path;

@@ -59,7 +59,7 @@ a folder a preparation finished before (`game.ini` naming Project Horizons, `.im
 (`extract/romfs/` and a `gen/` that is `NX_GEN_DIR`) is such a folder.
 
 The launcher's `prepared_folder()` takes the folder
-(`launcher/files.cpp`), the player loads `game/<platform>/` (`runtime/src/game_folder.cpp`), `analysis/` (`loader.cpp`),
+(`launcher/files.cpp`), the player loads `game/<platform>/` (`runtime/src/core/game_folder.cpp`), `analysis/` (`loader.cpp`),
 `romfs.pak` or `romfs/` and `aoc/<n>/` (`hle_fs.cpp`), `spirv.pak` (`nvn_shaders.cpp`).
 
 ## gamelib/
@@ -77,14 +77,14 @@ the biggest files first, as many jobs as the memory holds, funcs.h precompiled p
 own command (`-cc1`, asked of zig with `-###` once for each; `zig c++` itself when it gives none or that fails), a
 response file for the link, Android's `DT_NEEDED` stubs (`libacnh.so`, `libc++_shared.so`, ...), `cpu_model.c` on
 x86-64. It is compiled
-against this checkout's `runtime/include/nx/cpu.h`, `module.h` and `fps.h` and `runtime/src/game_abi.cpp` (built in) with the top
+against this checkout's `runtime/include/nx/cpu.h`, `module.h` and `fps.h` and `runtime/src/core/game_abi.cpp` (built in) with the top
 `CMakeLists.txt`'s `NX_GAME_ABI` (`NX_GAME_ABI_IOS` for ios-arm64, which also counts the headers' `ios-only` lines): a
 hash of these files and `acnh/hooks*.txt` without their comments. So a
 library and the player of the same checkout always agree; `abi.txt`, `build.txt` and `rev.txt` beside it say what it
 was built from, and one of another runtime is built again. The x86-64
 ones are built for the CPU they are prepared on: x86-64-v3, or x86-64-v2 where it lacks AVX2, FMA, ... (`--x86-level`
 gives another): v2 only when `cpu.txt` (`x86-64-v2`) and `rev.txt` (`<revision> x86-64-v2`) both say it
-(`runtime/src/library_level.h`). A v2 library runs on both; the launcher and the player refuse one above the CPU's
+(`runtime/src/platform/library_level.h`). A v2 library runs on both; the launcher and the player refuse one above the CPU's
 level. At v2, the guest's fused multiply-adds are `soft_fma.c`'s (`soft_fma.h` sends `std::fma` there): the results of
 the FMA instructions, unlike the software ones of zig's compiler-rt and glibc, except that a NaN's sign and payload can
 differ from v3's when the guest negates a NaN operand, adds a NaN to infinity times zero, or has several NaN operands

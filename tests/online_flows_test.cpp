@@ -1,12 +1,12 @@
-// The online flows' info entries (runtime/src/online_flows.cpp): PH_Online is added to the game's flow info table with
+// The online flows' info entries (runtime/src/net/online_flows.cpp): PH_Online is added to the game's flow info table with
 // JoinFromTitle calling what System_GrowUp/Continue calls, and nothing else in the table changes.
 #include <cstdarg>
 #include <cstdio>
 #include <map>
 #include <string>
 
-#include "byml.h"
-#include "online_flows.h"
+#include "mods/byml.h"
+#include "net/online_flows.h"
 
 using nx::byml::Node;
 

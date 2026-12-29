@@ -5,7 +5,7 @@
 #include <iterator>
 #include <string>
 
-#include "byml.h"
+#include "mods/byml.h"
 
 int main(int argc, char** argv) {
     if (argc < 2) {

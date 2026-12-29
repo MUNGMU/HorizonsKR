@@ -1,11 +1,11 @@
-// ldn_mitm's LAN packet format (runtime/src/ldn_net.h): header, zero-run compression, bounds; an Eden room's
-// (runtime/src/ldn_room.h): big-endian fields, length-prefixed strings. Exit 0 when all pass.
+// ldn_mitm's LAN packet format (runtime/src/net/ldn_net.h): header, zero-run compression, bounds; an Eden room's
+// (runtime/src/net/ldn_room.h): big-endian fields, length-prefixed strings. Exit 0 when all pass.
 #include <cstdio>
 #include <vector>
 
-#include "ldn_lan.h"
-#include "ldn_net.h"
-#include "ldn_room.h"
+#include "net/ldn_lan.h"
+#include "net/ldn_net.h"
+#include "net/ldn_room.h"
 
 using namespace nx;
 

@@ -1,4 +1,4 @@
-// ASTC decoder test (runtime/src/nvn/nvn_astc.cpp). Built by CMake with -DNX_TESTS=ON.
+// ASTC decoder test (runtime/src/nvn/texture/nvn_astc.cpp). Built by CMake with -DNX_TESTS=ON.
 //
 //   astc_test --selftest
 //       void-extent blocks (LDR colour, HDR -> error colour), reserved block modes -> error colour, and a sweep of
@@ -12,7 +12,7 @@
 #include <random>
 #include <vector>
 
-#include "nvn_astc.h"
+#include "nvn/texture/nvn_astc.h"
 
 using nx::nvn::astc_decode_block;
 using nx::nvn::astc_decode_image;

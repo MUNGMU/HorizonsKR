@@ -21,10 +21,10 @@
 #include <nx/runtime.h>
 
 #include "acnh_types.h"
-#include "config.h"
-#include "mods.h"
-#include "nvn/nvn.h"
-#include "platform.h"
+#include "core/config.h"
+#include "mods/mods.h"
+#include "nvn/api/nvn.h"
+#include "platform/platform.h"
 #include "update_pace.h"
 
 namespace nx {

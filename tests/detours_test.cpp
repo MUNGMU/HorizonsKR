@@ -1,10 +1,10 @@
-// The mods' hooks (runtime/src/detours.cpp) on functions as the recompiler writes them: no game code.
+// The mods' hooks (runtime/src/mods/detours.cpp) on functions as the recompiler writes them: no game code.
 #include <cstdio>
 #include <cstdlib>
 
 #include <nx/runtime.h>
 
-#include "mods.h"
+#include "mods/mods.h"
 
 bool nx_detour(nx::CPU& c, uint64_t pc);
 

@@ -1,4 +1,4 @@
-// The launcher's mod import (runtime/src/mod_manager.cpp) on the layouts mods come in: a plain romfs/, Atmosphere's
+// The launcher's mod import (runtime/src/mods/mod_manager.cpp) on the layouts mods come in: a plain romfs/, Atmosphere's
 // atmosphere/contents/<title id>/romfs (three folders deep) with NookKit's runtime beside it, a bare NookKit/ folder,
 // loose NookKit .json patches (a folder, one file, a zip), each as a folder and as a zip.
 #include <algorithm>
@@ -9,7 +9,7 @@
 #include <string>
 #include <vector>
 
-#include "mod_manager.h"
+#include "mods/mod_manager.h"
 
 namespace fs = std::filesystem;
 

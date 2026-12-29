@@ -3,7 +3,7 @@
 SVGs).
 
 Writes assets/projecthorizons.png (Linux, Discord Rich Presence), .ico (Windows, assets/projecthorizons.rc), .icns (macOS,
-ProjectHorizons.app), runtime/src/app_icon_rgba.inc (the windows' icon, app_icon.cpp), runtime/src/ui/emblem.inc (the
+ProjectHorizons.app), runtime/src/platform/app_icon_rgba.inc (the windows' icon, app_icon.cpp), runtime/src/ui/emblem.inc (the
 menus' emblem, theme_emblem in runtime/src/ui/theme.cpp) and android/res/mipmap-*/ic_launcher*.png.
 Needs Pillow."""
 import io
@@ -72,7 +72,7 @@ def main():
     draw(256).save('assets/projecthorizons.ico', sizes=[(s, s) for s in sizes], append_images=[draw(s) for s in sizes[:-1]])
     with open('assets/projecthorizons.icns', 'wb') as f:
         f.write(icns())
-    for path, size in (('runtime/src/app_icon_rgba.inc', 128), ('runtime/src/ui/emblem.inc', 256)):
+    for path, size in (('runtime/src/platform/app_icon_rgba.inc', 128), ('runtime/src/ui/emblem.inc', 256)):
         px = draw(size).tobytes()
         with open(path, 'w') as f:
             f.write(f'// {size}x{size} RGBA: the emblem (tools/make_emblem.py)\n')

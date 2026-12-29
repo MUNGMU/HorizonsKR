@@ -1,10 +1,10 @@
-// The table of a submit's copies (runtime/src/nvn/nvn_copy_table.h) against a plain map, through random copies, lookups,
+// The table of a submit's copies (runtime/src/nvn/texture/nvn_copy_table.h) against a plain map, through random copies, lookups,
 // writes over copied bytes and new submits. Exit code 0: they always agree.
 #include <cstdio>
 #include <map>
 #include <random>
 
-#include "nvn_copy_table.h"
+#include "nvn/texture/nvn_copy_table.h"
 
 int main() {
     std::mt19937 rng(1);

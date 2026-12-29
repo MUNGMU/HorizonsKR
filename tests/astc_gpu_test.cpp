@@ -1,4 +1,4 @@
-// The GPU ASTC decoder (tools/shaders/astc/decode.comp) against the CPU one (runtime/src/nvn/nvn_astc.cpp), on every
+// The GPU ASTC decoder (tools/shaders/astc/decode.comp) against the CPU one (runtime/src/nvn/texture/nvn_astc.cpp), on every
 // Vulkan device: every block size, UNORM and sRGB, partial edge blocks, two slices, void-extent blocks and random
 // blocks (most of them redrawn until they are valid encodings, the rest left invalid), read and written at word
 // offsets into the buffers as nvn_upload.cpp binds them. Every texel must match. Exit code 77 (skipped) without a
@@ -11,11 +11,11 @@
 
 #include <vulkan/vulkan.h>
 
-#include "nvn_astc.h"
+#include "nvn/texture/nvn_astc.h"
 
 namespace {
 
-#include "nvn_astc_spirv.inc"
+#include "nvn/shaders/inc/nvn_astc_spirv.inc"
 
 int g_failed = 0;
 

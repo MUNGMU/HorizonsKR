@@ -1,4 +1,4 @@
-// config.ini (runtime/src/config.cpp): saving never loses the settings that were in the file, also when it couldn't be
+// config.ini (runtime/src/core/config.cpp): saving never loses the settings that were in the file, also when it couldn't be
 // read, when the disk is full, or with long lines.
 #include <cstdarg>
 #include <cstdio>
@@ -8,9 +8,9 @@
 #include <random>
 #include <string>
 
-#include "config.h"
-#include "ini_file.h"
-#include "platform.h"
+#include "core/config.h"
+#include "core/ini_file.h"
+#include "platform/platform.h"
 
 namespace fs = std::filesystem;
 

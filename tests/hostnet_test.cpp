@@ -1,4 +1,4 @@
-// The game's sockets on the host (runtime/src/hle_hostnet.cpp), called as the game calls them, against plain sockets
+// The game's sockets on the host (runtime/src/hle/hle_hostnet.cpp), called as the game calls them, against plain sockets
 // on loopback: Pia's NAT check and session on one port, options, errno values. Contacts nothing outside this computer.
 #include <algorithm>
 #include <atomic>
@@ -13,10 +13,10 @@
 
 #include <nx/cpu.h>
 
-#include "hle_hostnet.h"
-#include "ldn_net.h"
-#include "rustendo.h"
-#include "online_diag.h"
+#include "hle/hle_hostnet.h"
+#include "net/ldn_net.h"
+#include "net/rustendo.h"
+#include "diag/online_diag.h"
 
 static std::string g_log;
 static std::mutex g_log_mu;

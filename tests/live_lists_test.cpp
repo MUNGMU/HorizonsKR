@@ -1,4 +1,4 @@
-// The recorded lists by handle (runtime/src/nvn/nvn_live_lists.h) against plain maps, through random recordings, drops,
+// The recorded lists by handle (runtime/src/nvn/replay/nvn_live_lists.h) against plain maps, through random recordings, drops,
 // lookups and submits. Exit code 0: a handle finds its own list or nothing, and a submit's lists live until the next.
 #include <algorithm>
 #include <cstdio>
@@ -6,7 +6,7 @@
 #include <random>
 #include <set>
 
-#include "nvn_live_lists.h"
+#include "nvn/replay/nvn_live_lists.h"
 
 namespace {
 std::set<uint64_t> g_freed;

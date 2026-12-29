@@ -1,11 +1,11 @@
-// The CPU's BC decoder (runtime/src/nvn/nvn_bc.cpp) against hashes of what the decoder it replaced made of the same
+// The CPU's BC decoder (runtime/src/nvn/texture/nvn_bc.cpp) against hashes of what the decoder it replaced made of the same
 // blocks: that one read a bit at a time and followed the format's description step by step.
 #include <cstdio>
 #include <iterator>
 #include <random>
 #include <vector>
 
-#include "nvn_vk.h"
+#include "nvn/vk/nvn_vk.h"
 
 namespace nx::nvn {
 const VkPhysicalDeviceFeatures& vk_features() {

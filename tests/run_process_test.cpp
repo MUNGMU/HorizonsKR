@@ -1,5 +1,5 @@
-// runtime/src/run_process.cpp: exit codes and arguments, with this program as the child.
-#include "run_process.h"
+// runtime/src/util/run_process.cpp: exit codes and arguments, with this program as the child.
+#include "util/run_process.h"
 
 #include <cstdio>
 #include <cstdlib>

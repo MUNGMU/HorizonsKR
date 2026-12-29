@@ -1,15 +1,15 @@
-// Checks runtime/src/nvn/nvn_shaders.cpp without any of the game's shaders: SHA-1 (the shader cache's names) against
+// Checks runtime/src/nvn/shaders/nvn_shaders.cpp without any of the game's shaders: SHA-1 (the shader cache's names) against
 // the FIPS 180 test vectors, and the support buffer's defaults.
 //
 // Build and run (standalone, no runtime):
 //   clang++ -std=c++20 -O2 -DNX_SHADERS_STANDALONE -Iruntime/src/nvn tests/shader_cache_test.cpp \
-//       runtime/src/nvn/nvn_shaders.cpp runtime/src/nvn/nvn_spirv_reflect.cpp -o private/build/shader_cache_test
+//       runtime/src/nvn/shaders/nvn_shaders.cpp runtime/src/nvn/shaders/nvn_spirv_reflect.cpp -o private/build/shader_cache_test
 // or through CMake (-DNX_TESTS=ON, ctest).
 #include <algorithm>
 #include <cstdio>
 #include <string>
 
-#include "nvn_shaders.h"
+#include "nvn/shaders/nvn_shaders.h"
 
 using namespace nx::nvn;
 

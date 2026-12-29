@@ -3,7 +3,7 @@
 
 usage: tools/hot_functions.py <samples.txt>... --out prepare/gamelib/hot/<build id>.txt
 Each file is one scene or run, played on Windows with NX_SAMPLE=997 NX_SAMPLE_THREADS=g NX_SAMPLE_GAME=<file>
-(runtime/src/sampler.cpp): "<module> <offset in hex> <samples>" lines. Every function with a sample is taken: the rare
+(runtime/src/diag/sampler.cpp): "<module> <offset in hex> <samples>" lines. Every function with a sample is taken: the rare
 ones cost little to build and are what the slowest frames run.
 The list holds offsets in the game, so a change to the recompiler does not touch it: make it again for another version
 of the game, or when the profile of the game has changed, and give prepare/recomp/SOURCE a new ID with it: which file a

@@ -1,4 +1,4 @@
-// The launcher's save profiles (runtime/src/save_profiles.cpp): whatever fails, or wherever a switch is cut short, no
+// The launcher's save profiles (runtime/src/saves/save_profiles.cpp): whatever fails, or wherever a switch is cut short, no
 // island is lost, nor its latest progress. With synthetic saves.
 #include <cstdarg>
 #include <cstdio>
@@ -16,10 +16,10 @@
 #include <windows.h>
 #endif
 
-#include "save_lock.h"
-#include "save_profiles.h"
-#include "save_storage.h"
-#include "saves.h"
+#include "saves/save_lock.h"
+#include "saves/save_profiles.h"
+#include "saves/save_storage.h"
+#include "saves/saves.h"
 
 namespace fs = std::filesystem;
 namespace sp = nx::save_profiles;

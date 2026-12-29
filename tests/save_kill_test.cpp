@@ -35,10 +35,10 @@
 #include <unistd.h>
 #include <vector>
 
-#include "platform.h"
-#include "save_profiles.h"
-#include "save_storage.h"
-#include "saves.h"
+#include "platform/platform.h"
+#include "saves/save_profiles.h"
+#include "saves/save_storage.h"
+#include "saves/saves.h"
 
 namespace fs = std::filesystem;
 namespace sp = nx::save_profiles;
