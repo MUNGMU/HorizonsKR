@@ -4,7 +4,7 @@ it: gen/<module>/funcs.h, code_NNN.cpp and table.cpp for main, sdk and subsdk0, 
 linked for every platform as the preparation does (prepare/gamelib/), with as many files as the real game by default
 (the test of the compile step: command lines, response files, folders with spaces; prepare/prepare_e2e_test.cpp).
 
-Taken from ACNHRecomp-Importer v1.0.7 (tools/make_fake_gen.py, MIT, same author).
+Taken from ACNHRecomp-Importer v1.0.7 (tools/generate/make_fake_gen.py, MIT, same author).
 
 usage: make_fake_gen.py <game folder> [files of main (default 1380)]
 """
@@ -55,9 +55,9 @@ def main():
     module(gen, "subsdk0", 0x18000000, max(1, files // 19))
     # what the recompile stage leaves beside the code (prepare.cpp): the preparation then takes gen/ for its own
     with open(os.path.join(gen, "recomp_source.txt"), "w") as f:
-        f.write("a stand-in (tools/make_fake_gen.py)\n")
+        f.write("a stand-in (tools/generate/make_fake_gen.py)\n")
     with open(os.path.join(sys.argv[1], "game.ini"), "w") as f:
-        f.write("# a stand-in (tools/make_fake_gen.py)\nbuild_id = 00000000000000000000000000000000\n")
+        f.write("# a stand-in (tools/generate/make_fake_gen.py)\nbuild_id = 00000000000000000000000000000000\n")
 
 
 if __name__ == "__main__":

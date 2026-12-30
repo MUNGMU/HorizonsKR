@@ -1,5 +1,5 @@
 ﻿// The host Vulkan the NVN backend draws with: the headers, and the table of function pointers (vk_gen.cpp, generated
-// by tools/gen_vk.py) that nvn/vk/nvn_vk.cpp fills from the loader.
+// by tools/generate/gen_vk.py) that nvn/vk/nvn_vk.cpp fills from the loader.
 #pragma once
 
 #define VK_NO_PROTOTYPES

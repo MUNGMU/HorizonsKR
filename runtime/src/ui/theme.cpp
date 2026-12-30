@@ -152,7 +152,7 @@ constexpr int kEmblemIcon = -1, kEmblemSide = 256;
 const unsigned char kEmblemRgba[] = {
 #include "ui/emblem.inc"
 };
-static_assert(sizeof kEmblemRgba == size_t(kEmblemSide) * kEmblemSide * 4, "emblem.inc: tools/make_emblem.py");
+static_assert(sizeof kEmblemRgba == size_t(kEmblemSide) * kEmblemSide * 4, "emblem.inc: tools/generate/make_emblem.py");
 
 // Each source pixel under baked pixel (x, y) of a picture n pixels square shrunk by k, with the share it covers.
 template <class F> void for_area(int n, float k, int x, int y, F&& f) {

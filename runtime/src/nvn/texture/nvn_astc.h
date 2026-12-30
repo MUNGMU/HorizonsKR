@@ -1,7 +1,7 @@
 // ASTC LDR decoding on the CPU, for GPUs without textureCompressionASTC_LDR (NVIDIA and AMD desktop GPUs): ASTC
 // textures are decoded to RGBA8 at upload (nvn_upload.cpp), from the Khronos Data Format Specification's ASTC chapter.
 //
-// Self-contained (no nvn.h, no Vulkan): tests/astc_test.cpp compiles it on its own.
+// Self-contained (no nvn.h, no Vulkan): tests/nvn/astc_test.cpp compiles it on its own.
 #pragma once
 
 #include <cstdint>

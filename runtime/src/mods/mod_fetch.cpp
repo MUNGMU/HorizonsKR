@@ -1,5 +1,5 @@
 // The mod every player gets without doing anything (config.h mods_fetch): the pt-BR fan translation (mods/ptbr). It
-// comes with the port: tools/bundle_mods.sh puts it in every package (beside the player, in ProjectHorizons.app's
+// comes with the port: tools/release/bundle_mods.sh puts it in every package (beside the player, in ProjectHorizons.app's
 // Resources, in the APK's assets) with mods/bundle.txt, and the start copies it into the game folder's mods/, where
 // the runtime reads it.
 //

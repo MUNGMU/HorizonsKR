@@ -6,7 +6,7 @@
 // .import/complete (launcher/files.cpp, checked by prepare_launcher_test).
 //   prepare_e2e_test base <source dir> <work dir> <acnh_prepare> <fake shader tool>
 //   prepare_e2e_test zig <source dir> <work dir> <fake shader tool> <zig folder> <python> <zig host>
-// zig: the Compile stage with a real zig on tools/make_fake_gen.py's stand-in for the recompiled code (fetched with
+// zig: the Compile stage with a real zig on tools/generate/make_fake_gen.py's stand-in for the recompiled code (fetched with
 // tools/fetch_zig.py into <zig folder> when it is not there; exit 77, skipped, when that cannot be done), the library
 // loaded and its ABI checked against the player's (NX_GAME_ABI).
 #include <atomic>
@@ -1119,7 +1119,7 @@ static int zig(const fs::path& src, const fs::path& work, const fs::path& tool, 
     make_inputs(in);
     // the stand-in for the recompiled code, in the recompiler's layout (and a game.ini of its own, replaced)
     auto generate = [&] {
-        if (sh("\"" + python + "\" -I " + q(src / "tools" / "make_fake_gen.py") + " " + q(out) + " 24") != 0) return false;
+        if (sh("\"" + python + "\" -I " + q(src / "tools" / "generate" / "make_fake_gen.py") + " " + q(out) + " 24") != 0) return false;
         // a guest longjmp as the recompiled code catches it (prepare/recomp/emit.cpp), thrown by game_abi.cpp's object
         write_text(out / "gen" / "main" / "code_900.cpp", R"(#include "funcs.h"
 #ifdef _WIN32
@@ -1140,7 +1140,7 @@ EXPORT uint64_t test_jump(uint64_t buf) {
         return true;
     };
     if (!generate()) {
-        std::puts("FAIL: tools/make_fake_gen.py");
+        std::puts("FAIL: tools/generate/make_fake_gen.py");
         return 1;
     }
     // a library of another platform built from another main: removed, its player would crash
@@ -1249,8 +1249,8 @@ EXPORT uint64_t test_jump(uint64_t buf) {
     std::puts("cancel while compiling: zig stops with every compiler it started; prepared again, it ends (in a folder "
               "named with accents)");
     const fs::path outc = work / kAccents / "out_cancel";
-    if (sh("\"" + python + "\" -I " + q(src / "tools" / "make_fake_gen.py") + " " + q(outc) + " 24") != 0) {
-        std::puts("FAIL: tools/make_fake_gen.py");
+    if (sh("\"" + python + "\" -I " + q(src / "tools" / "generate" / "make_fake_gen.py") + " " + q(outc) + " 24") != 0) {
+        std::puts("FAIL: tools/generate/make_fake_gen.py");
         return 1;
     }
     // and files that take seconds each (compiled first, the biggest): a compiler left running would outlive the cancel
@@ -1340,8 +1340,8 @@ EXPORT uint64_t test_jump(uint64_t buf) {
     // x86-64-v3 has instructions for. Windows' links its own C runtime and compiler-rt, which have an fma too.
     std::puts("x86-64-v2 libraries");
     const fs::path out2 = work / "out_v2";
-    if (sh("\"" + python + "\" -I " + q(src / "tools" / "make_fake_gen.py") + " " + q(out2) + " 24") != 0) {
-        std::puts("FAIL: tools/make_fake_gen.py");
+    if (sh("\"" + python + "\" -I " + q(src / "tools" / "generate" / "make_fake_gen.py") + " " + q(out2) + " 24") != 0) {
+        std::puts("FAIL: tools/generate/make_fake_gen.py");
         return 1;
     }
     write_text(out2 / "gen" / "main" / "hot_900.cpp", R"(#include "funcs.h"
@@ -1401,7 +1401,7 @@ uint64_t masked_index(uint64_t* p, F4* q, uint64_t b) {
             auto fd = reinterpret_cast<double (*)(double, double, double)>(dlsym(h, "v2_fma"));
             auto half = reinterpret_cast<float (*)(uint16_t)>(dlsym(h, "v2_half"));
             CHECK(ff && fd && half);
-            // soft_fma.c's: rounded twice, or a tie rounded to odd, these differ (tests/soft_fma_test.cpp)
+            // soft_fma.c's: rounded twice, or a tie rounded to odd, these differ (tests/core/soft_fma_test.cpp)
             if (ff) CHECK(ff(0x1.000002p0f, 0x1.fffffcp-25f, 0x1.000002p0f) == 0x1.000002p0f);
             if (fd) CHECK(fd(0x1.80dbbap+20, 0x1.feeb6p-10, 0x1.e1c618b02faa7p+21) == 0x1.e2261ba301eeep+21);
             if (half) CHECK(half(0x3c00) == 1.0f && half(0xc100) == -2.5f);

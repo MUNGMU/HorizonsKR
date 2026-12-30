@@ -1,5 +1,5 @@
 // The frame rate's upper limit while the display's vsync paces the game (pace_present, nvn_queue.cpp). No OS calls
-// here: tests/pacing_test.cpp.
+// here: tests/nvn/pacing_test.cpp.
 #pragma once
 #include <algorithm>
 #include <cmath>

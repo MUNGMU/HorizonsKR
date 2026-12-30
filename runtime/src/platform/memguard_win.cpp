@@ -2,7 +2,7 @@
 // allocations and what the GPU driver commits for us; with an integrated GPU that includes its "video" memory) is
 // checked every 250 ms; past NX_MEM_LIMIT_GB (default 8) the process ends at once, so a leak can never push the
 // machine into swap. The footprint is logged every 30 s so growth shows early.
-// NX_MEMGUARD_STANDALONE: only the helpers, for tests/memguard_test.cpp.
+// NX_MEMGUARD_STANDALONE: only the helpers, for tests/platform/memguard_test.cpp.
 #include <windows.h>
 #include <psapi.h>
 

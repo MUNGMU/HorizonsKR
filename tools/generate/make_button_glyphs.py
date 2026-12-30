@@ -50,7 +50,7 @@ from fontTools.pens.transformPen import TransformPen
 from fontTools.pens.ttGlyphPen import TTGlyphPen
 from fontTools.ttLib import TTFont
 
-REPO = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
+REPO = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 ARCHIVE = "Font/ScalableFont.sarc.zs"
 EXT_FONT = "ParkExt.bfttf"
 LABEL_FONT_SUFFIX = "P_Seurat-B.bfttf"  # the game's label font, by the end of its name

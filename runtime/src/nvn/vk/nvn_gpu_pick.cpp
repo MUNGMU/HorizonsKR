@@ -1,5 +1,5 @@
 // The GPU choice (nvn_gpu_pick.h): the rule, and the Vulkan side that lists the devices and logs the pick.
-// NX_GPU_PICK_STANDALONE builds the rule alone, for tests/gpu_pick_test.cpp.
+// NX_GPU_PICK_STANDALONE builds the rule alone, for tests/nvn/gpu_pick_test.cpp.
 #include "nvn/vk/nvn_gpu_pick.h"
 
 #include <cctype>

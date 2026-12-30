@@ -50,7 +50,7 @@ constexpr ImU32 kThemeBell = IM_COL32(240, 164, 58, 255);
 ImU32 theme_shade(ImU32 c, float k);         // k < 1 darker, k > 1 lighter (toward white), alpha kept
 ImU32 theme_mix(ImU32 a, ImU32 b, float t);  // a..b
 
-// The Project Horizons emblem (the app's icon, tools/make_emblem.py), `size` square with its margin, centred at c.
+// The Project Horizons emblem (the app's icon, tools/generate/make_emblem.py), `size` square with its margin, centred at c.
 void theme_emblem(ImDrawList* dl, ImVec2 c, float size);
 // The last item's hover eased in and out (about 0.1 s), with the pointing hand while hovered.
 float theme_hover(bool clickable = true);

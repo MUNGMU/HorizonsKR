@@ -252,7 +252,7 @@ std::string json_string_after(const std::string& json, size_t from, const char* 
 
 fs::path make_work_dir();  // below: a new folder of this user's for downloads
 
-// This computer's package in a release (the names tools/package_release_*.sh give them).
+// This computer's package in a release (the names tools/release/package_release_*.sh give them).
 std::string package_name(const std::string& tag) {
 #if defined(_WIN32)
     return "ProjectHorizons-" + tag + "-windows-x64.zip";

@@ -1,6 +1,6 @@
 // glyph_font.cpp: ACNH's Font/ScalableFont.sarc.zs with the button icons of its ParkExt font redrawn for a controller
 // style or the keyboard, in C++ so that every game folder gets them (the launcher's preparation has no Python): the
-// pad shapes are those of tools/make_button_glyphs.py, which documents where the icons come from.
+// pad shapes are those of tools/generate/make_button_glyphs.py, which documents where the icons come from.
 //
 // Every variant of ParkExt made here shares one layout (icon_layout): the same tables at the same offsets, every
 // table but glyf and hmtx byte for byte, every glyph at the same offset. The game's font engine copies most tables

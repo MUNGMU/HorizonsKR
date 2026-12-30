@@ -492,7 +492,7 @@ inline void call_thunk(CPU& c, const Thunk& th) {
     t_missing_name = prev;
 }
 
-// NX_CALL_COUNTS=<file>: which functions each indirect call of the game went to and how often, for tools/hot_calls.py:
+// NX_CALL_COUNTS=<file>: which functions each indirect call of the game went to and how often, for tools/profile/hot_calls.py:
 // "<return address> <function> <calls>" lines, written every 10 s. The call cache is off then, so call_slow sees them all.
 const char* const g_counts_file = std::getenv("NX_CALL_COUNTS");
 struct CallCount {

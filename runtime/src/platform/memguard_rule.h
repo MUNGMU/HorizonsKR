@@ -1,4 +1,4 @@
-// When the Android memory guard ends the game (memguard_android.cpp; tests/memguard_rule_test.cpp).
+// When the Android memory guard ends the game (memguard_android.cpp; tests/platform/memguard_rule_test.cpp).
 #pragma once
 
 #include <cstdint>

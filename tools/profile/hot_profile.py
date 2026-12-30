@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """The branch counts of a hot list (prepare/gamelib/hot/<build id>.txt), which clang lays the hot functions out by.
 
-usage: tools/hot_profile.py <counts>... --hot prepare/gamelib/hot/<build id>.txt
+usage: tools/profile/hot_profile.py <counts>... --hot prepare/gamelib/hot/<build id>.txt
 Each <counts> file is one run on Windows of a library prepared with NX_GL_COUNT=1 (prepare/gamelib/hot_counts.c), played
 with NX_COUNTS_OUT=<file>: play what players do (outside, a house, talking, shops, menus, the museum). Every run weighs
 the same, however long. The counts follow each function's offset in the list: clang's hash of its control flow, then

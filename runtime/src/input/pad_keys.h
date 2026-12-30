@@ -1,5 +1,5 @@
 // The PC keyboard's keys on the pad (platform_sdl.cpp, platform_linux.cpp, platform_mac.cpp). No SDL calls here:
-// tests/pad_keys_test.cpp.
+// tests/input/pad_keys_test.cpp.
 #pragma once
 #include <cstdint>
 

@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Names the functions of a CPU profile written by the runtime (NX_CPU_PROFILE, runtime/src/diag/cpu_profile.cpp).
 
-usage: tools/cpu_profile.py <cpu_profile_<thread>.txt> [binary] [--top N]
-       tools/cpu_profile.py <cpu_stacks_<thread>.txt> [binary] [--top N]: inclusive times (a function and what it
+usage: tools/profile/cpu_profile.py <cpu_profile_<thread>.txt> [binary] [--top N]
+       tools/profile/cpu_profile.py <cpu_stacks_<thread>.txt> [binary] [--top N]: inclusive times (a function and what it
        calls), from the stacks the runtime collects by the frame pointer chain
 The file holds "slide <hex> samples <n> interval_us <us>" then "<pc hex> <count>" lines. The binary's symbols
 (local ones too, which dladdr cannot see) come from `nm -n`; a recompiled function's C++ name (__Z13main_03B0EEDC...)

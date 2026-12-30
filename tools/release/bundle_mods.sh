@@ -4,11 +4,11 @@
 # <dest>/mods/bundle.txt lists them: the bundle's version (the zips' hashes), then every file. Downloaded zips are kept
 # in private/mods_cache/.
 #
-# usage: tools/bundle_mods.sh <dest>      (a package's folder: beside the player, the app's Resources, the APK's assets)
+# usage: tools/release/bundle_mods.sh <dest>      (a package's folder: beside the player, the app's Resources, the APK's assets)
 # To change a mod: replace its zip in assets/mods/ (or upload it to the "mods" release) and put its SHA-256 here.
-cd "$(dirname "$0")/.." || exit 1
+cd "$(dirname "$0")/../.." || exit 1
 set -e
-DEST=${1:?usage: tools/bundle_mods.sh <dest>}
+DEST=${1:?usage: tools/release/bundle_mods.sh <dest>}
 URL=https://github.com/Nycolazs/ACNHRecomp/releases/download/mods
 MODS="ptbr:ACNHRecomp-ptbr-mod.zip:804a7d85e06afcc4af69025f37266dc86e3ff95e7ebef11a6edbf7a34b3528f4"
 CACHE=private/mods_cache

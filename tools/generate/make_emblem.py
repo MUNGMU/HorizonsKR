@@ -66,7 +66,7 @@ def icns():
 
 
 def main():
-    os.chdir(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..'))
+    os.chdir(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..'))
     draw(512).save('assets/projecthorizons.png', optimize=True)
     sizes = [16, 24, 32, 48, 64, 128, 256]
     draw(256).save('assets/projecthorizons.ico', sizes=[(s, s) for s in sizes], append_images=[draw(s) for s in sizes[:-1]])
@@ -75,7 +75,7 @@ def main():
     for path, size in (('runtime/src/platform/app_icon_rgba.inc', 128), ('runtime/src/ui/emblem.inc', 256)):
         px = draw(size).tobytes()
         with open(path, 'w') as f:
-            f.write(f'// {size}x{size} RGBA: the emblem (tools/make_emblem.py)\n')
+            f.write(f'// {size}x{size} RGBA: the emblem (tools/generate/make_emblem.py)\n')
             for i in range(0, len(px), 32):
                 f.write(','.join(str(b) for b in px[i:i + 32]) + ',\n')
     for name, size in (('mdpi', 48), ('hdpi', 72), ('xhdpi', 96), ('xxhdpi', 144), ('xxxhdpi', 192)):

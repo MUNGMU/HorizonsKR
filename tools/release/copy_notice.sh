@@ -2,7 +2,7 @@
 # Copies the licence text a bundled component came with into <folder> (made if missing): the first <file> found as LICENSE-<name>.txt,
 # any others as LICENSE-<name>-<their name>.txt. The text is the component's own, never one kept here.
 # None found: "required" (a layout known to have it) fails, which stops the packaging; "optional" only warns.
-# usage: tools/copy_notice.sh <folder> <name> required|optional [<file>...]
+# usage: tools/release/copy_notice.sh <folder> <name> required|optional [<file>...]
 DIR=${1:?folder} NAME=${2:?name} MODE=${3:?required or optional}
 shift 3
 mkdir -p "$DIR" || exit 1

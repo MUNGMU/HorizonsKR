@@ -1,6 +1,6 @@
 // ACNH's tonemap (fragment shaders 64ae17e74cc3b846, and 3e1bdb382f32d6fe with the room's colour LUT), rebuilt with
 // the translated shaders' interface and extended for HDR. tonemap_<hash>.hlsl are compiled into the runtime
-// (tools/gen_spirv_inc.py -> runtime/src/nvn/shaders/inc/nvn_hdr_tonemap_spirv.inc), which uses them instead of the game's shaders
+// (tools/generate/gen_spirv_inc.py -> runtime/src/nvn/shaders/inc/nvn_hdr_tonemap_spirv.inc), which uses them instead of the game's shaders
 // while video.hdr is on; a <data root>/spirv_hdr/<hash>.spv overrides them (nvn_shaders.cpp read_spirv).
 //
 // Vanilla (from the translated SPIR-V):

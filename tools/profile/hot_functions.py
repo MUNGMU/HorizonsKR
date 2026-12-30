@@ -1,14 +1,14 @@
 #!/usr/bin/env python3
 """The hot list of a game (prepare/gamelib/hot/<build id>.txt): the functions seen running, built at -O2.
 
-usage: tools/hot_functions.py <samples.txt>... --out prepare/gamelib/hot/<build id>.txt
+usage: tools/profile/hot_functions.py <samples.txt>... --out prepare/gamelib/hot/<build id>.txt
 Each file is one scene or run, played on Windows with NX_SAMPLE=997 NX_SAMPLE_THREADS=g NX_SAMPLE_GAME=<file>
 (runtime/src/diag/sampler.cpp): "<module> <offset in hex> <samples>" lines. Every function with a sample is taken: the rare
 ones cost little to build and are what the slowest frames run.
 The list holds offsets in the game, so a change to the recompiler does not touch it: make it again for another version
 of the game, or when the profile of the game has changed, and give prepare/recomp/SOURCE a new ID with it: which file a
 function is written to depends on the list.
-The new list has no branch counts: tools/hot_profile.py writes them again.
+The new list has no branch counts: tools/profile/hot_profile.py writes them again.
 """
 import argparse
 import collections

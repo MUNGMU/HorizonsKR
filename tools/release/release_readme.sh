@@ -1,5 +1,5 @@
 #!/bin/bash
-# The text files of a release package (tools/package_release_*.sh), in <folder>: README.txt (how to play, for that
+# The text files of a release package (tools/release/package_release_*.sh), in <folder>: README.txt (how to play, for that
 # system), LICENSE (this project's), THIRD-PARTY.txt (the libraries beside the executables and built in), and in
 # licenses/ the texts of the others: LICENSE-capstone*.txt (Capstone is built into the launcher and acnh_prepare; BSD 3-clause and LLVM's licence ask for
 # their notice in a binary distribution), OFL-*.txt, LICENSE-Lucide.txt and LICENSE-ProggyClean.txt (the fonts built into the launcher and acnh:
@@ -7,11 +7,11 @@
 # tool; third_party/licenses, from the commit tools/setup_acnh.py pins: change them with it) and, with <build>,
 # LICENSE-mbedtls.txt, LICENSE-zstd.txt, LICENSE-luau.txt, LICENSE-lua.txt (linked into acnh) and LICENSE-imgui.txt (the
 # launcher and acnh), from the sources built.
-# usage: tools/release_readme.sh <folder> windows|macos|linux [<version>] [<build>]
-cd "$(dirname "$0")/.." || exit 1
+# usage: tools/release/release_readme.sh <folder> windows|macos|linux [<version>] [<build>]
+cd "$(dirname "$0")/../.." || exit 1
 set -e
-DIR=${1:?usage: tools/release_readme.sh <folder> windows|macos|linux}
-OS=${2:?usage: tools/release_readme.sh <folder> windows|macos|linux}
+DIR=${1:?usage: tools/release/release_readme.sh <folder> windows|macos|linux}
+OS=${2:?usage: tools/release/release_readme.sh <folder> windows|macos|linux}
 case $OS in
   windows) START='double-click "Start Project Horizons.bat" (or "Project Horizons Launcher.exe")'
            KEEP='"Add to desktop" on the launcher'"'"'s home page puts a shortcut with the icon on the desktop and in
@@ -104,7 +104,7 @@ if [ -n "$4" ]; then
   cp "$4/_deps/zstd-src/LICENSE" "$L/LICENSE-zstd.txt"
   cp "$4/_deps/luau-src/LICENSE.txt" "$L/LICENSE-luau.txt"
   cp "$4/_deps/luau-src/lua_LICENSE.txt" "$L/LICENSE-lua.txt"
-  cp private/third_party/imgui/LICENSE.txt "$L/LICENSE-imgui.txt"  # where tools/package_release_*.sh fetch it
+  cp private/third_party/imgui/LICENSE.txt "$L/LICENSE-imgui.txt"  # where tools/release/package_release_*.sh fetch it
 fi
 {
   echo "Project Horizons release packages carry these libraries, unmodified, under their own licences (the licence texts"

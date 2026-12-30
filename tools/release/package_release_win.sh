@@ -8,15 +8,15 @@
 # tools/shaders (tools/build_shader_tool.py), and acnh_prepare.exe, its command line; the player plays that folder
 # (game/windows-x64/). libvpx and libvorbis are linked in (vcpkg's static libraries); the Vulkan loader comes with the
 # GPU driver.
-# usage: tools/package_release_win.sh <version> <SDL3 VC prefix> <movie libraries prefix> <Vulkan-Headers include>
+# usage: tools/release/package_release_win.sh <version> <SDL3 VC prefix> <movie libraries prefix> <Vulkan-Headers include>
 #   <SDL3 VC prefix>: SDL's SDL3-devel-<x.y.z>-VC.zip, extracted (https://github.com/libsdl-org/SDL/releases)
 #   <movie libraries prefix>: vcpkg's installed/x64-windows-static-md-release (libvpx, libvorbis)
 #                                                    -> private/release/ProjectHorizons-<version>-windows-x64.zip
 # needs: clang-cl, cmake, ninja, zip and unzip (or 7z), and the environment of vcvars64.bat; Python 3 and the .NET 10 SDK (the
 #        shader tool, NativeAOT, links with the Visual Studio C++ tools), and the network (zig from ziglang.org)
-cd "$(dirname "$0")/.." || exit 1
+cd "$(dirname "$0")/../.." || exit 1
 set -e
-USAGE="usage: tools/package_release_win.sh <version> <SDL3 VC prefix> <movie libraries prefix> <Vulkan-Headers include>"
+USAGE="usage: tools/release/package_release_win.sh <version> <SDL3 VC prefix> <movie libraries prefix> <Vulkan-Headers include>"
 VER=${1:?$USAGE}
 SDL=${2:?$USAGE}
 MOVIE=${3:?$USAGE}
@@ -85,7 +85,7 @@ mkdir -p "$R/licenses"
 cp private/third_party/ffx/LICENSE.md "$R/licenses/FidelityFX-LICENSE.md"
 cp private/third_party/dlss/LICENSE.txt "$R/licenses/DLSS-LICENSE.txt"
 # libvpx, libvorbis and libogg (BSD, linked into acnh.exe): their licences, where vcpkg installs each port's
-for p in libvpx libvorbis libogg; do tools/copy_notice.sh "$R/licenses" $p optional "$MOVIE/share/$p/copyright"; done
+for p in libvpx libvorbis libogg; do tools/release/copy_notice.sh "$R/licenses" $p optional "$MOVIE/share/$p/copyright"; done
 # The Visual C++ runtime the executables import (app-local: no installer needed).
 CRT=$(ls -d "$(cygpath -u "$VCToolsRedistDir")"/x64/Microsoft.VC*.CRT | head -1)
 cp "$CRT"/vcruntime140*.dll "$CRT"/msvcp140*.dll "$R/"  # msvcp140_1 too (the player's <memory_resource>)
@@ -119,9 +119,9 @@ mkdir -p "$R/tools/ios"
 cp tools/ios/add_game.py tools/ios/README.md "$R/tools/ios/"
 printf '@echo off\r\nrem Double-click: opens the launcher, which prepares the game folder (or takes one prepared before).\r\ncd /d "%%~dp0"\r\nstart "" "Project Horizons Launcher.exe"\r\n' > "$R/Start Project Horizons.bat"
 # The pt-BR translation, which the player copies into the game folder (mod_fetch.cpp).
-tools/bundle_mods.sh "$R"
+tools/release/bundle_mods.sh "$R"
 cp recomplauncher.json "$R/recomplauncher.json"  # RecompLauncher sets the game up and starts it (README.md)
-tools/release_readme.sh "$R" windows "$VER" "$BUILD"
+tools/release/release_readme.sh "$R" windows "$VER" "$BUILD"
 if command -v zip >/dev/null; then (cd "$OUT" && zip -qr "../$(basename "$OUT").zip" ProjectHorizons)
 else (cd "$OUT" && 7z a -tzip -bso0 "../$(basename "$OUT").zip" ProjectHorizons); fi
 rm -rf "${OUT:?}"

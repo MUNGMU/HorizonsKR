@@ -63,4 +63,4 @@ documentation:
 
 infra:
 - changed-files:
-  - any-glob-to-any-file: ['.github/**', 'CMakeLists.txt', '**/*.cmake', 'tools/package_release_*.sh']
+  - any-glob-to-any-file: ['.github/**', 'CMakeLists.txt', '**/*.cmake', 'tools/release/package_release_*.sh']

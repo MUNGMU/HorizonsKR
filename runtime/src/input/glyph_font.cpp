@@ -1,4 +1,4 @@
-// glyph_font.h. The port of tools/make_button_glyphs.py's build(): the same code points get the same shapes (sizes,
+// glyph_font.h. The port of tools/generate/make_button_glyphs.py's build(): the same code points get the same shapes (sizes,
 // cut-outs and labels from the game's label font), and the script says where they come from. Two differences that do
 // not change what is drawn: cubic curves become quadratic ones split until they are within one font unit
 // (fontTools' Cu2QuPen, max_err 1.0, finds fewer points), and loca is written in its long format.

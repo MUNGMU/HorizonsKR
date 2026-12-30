@@ -3,11 +3,11 @@
 // buckets per thread are logged as `module+0xoffset` (resolve with `addr2line -f -e <module> 0x...`).
 // Linux x86-64: SIGPROF and glibc backtrace. Windows: a thread that suspends the sampled threads in turn and unwinds
 // their stacks (NX_SAMPLE_THREADS=<name>,...: the threads whose name contains one, default "replay": the thread that
-// replays and presents); the report names each function by module and start (acnh.exe+0x...: tools/symbolize.py with
+// replays and presents); the report names each function by module and start (acnh.exe+0x...: tools/profile/symbolize.py with
 // acnh.map), both where the thread was (self) and the first function of acnh.exe on its stack (ours: where time in
 // the driver comes from), and, for samples outside acnh.exe, the two together (pair: which waits, locks or heap calls
 // are whose). NX_SAMPLE_GAME=<file> (Windows; with NX_SAMPLE_THREADS=g, every guest thread): the samples of the game's code
-// by guest function are added to the file at every report, what tools/hot_functions.py makes a hot list of.
+// by guest function are added to the file at every report, what tools/profile/hot_functions.py makes a hot list of.
 #if defined(__linux__) && defined(__x86_64__) && !defined(__ANDROID__)
 #include <dlfcn.h>
 #include <execinfo.h>

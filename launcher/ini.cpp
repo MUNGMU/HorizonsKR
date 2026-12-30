@@ -1,4 +1,4 @@
-// ini.h. Without SDL: tests/launcher_ini_test.cpp builds it alone.
+// ini.h. Without SDL: tests/launcher/launcher_ini_test.cpp builds it alone.
 #include "ini.h"
 
 #include <algorithm>

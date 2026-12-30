@@ -667,7 +667,7 @@ def main():
                   "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", "/usr/share/fonts/TTF/DejaVuSans.ttf",
                   "/usr/share/fonts/dejavu-sans-fonts/DejaVuSans.ttf"):
             if os.path.exists(f):
-                run([py, "tools/make_button_glyphs.py", "--shared-font", f, "--out", fonts],
+                run([py, "tools/generate/make_button_glyphs.py", "--shared-font", f, "--out", fonts],
                     log=os.path.join(logs, "button_font.log"))
                 break
 

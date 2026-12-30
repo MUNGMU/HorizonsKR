@@ -1,5 +1,5 @@
 // The ring the replay thread's Vulkan calls go through to the recorder thread (nvn_vk_defer.cpp), apart so that
-// tests/call_ring_test.cpp can run it. One writer, one reader; positions only grow, position p is byte p % bytes.
+// tests/nvn/call_ring_test.cpp can run it. One writer, one reader; positions only grow, position p is byte p % bytes.
 #pragma once
 #include <atomic>
 #include <chrono>

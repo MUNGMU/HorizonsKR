@@ -6,15 +6,15 @@
 # beside it, tools/zig (tools/fetch_zig.py) and tools/shaders (tools/build_shader_tool.py), and acnh_prepare, its
 # command line; the player plays that folder (game/linux-x64/). The Vulkan loader and driver are the system's. Built on
 # the oldest system it should run on (CI: Ubuntu 22.04, glibc 2.35).
-# usage: tools/package_release_linux.sh <version> [<SDL3 prefix> [<Vulkan-Headers include>]]
+# usage: tools/release/package_release_linux.sh <version> [<SDL3 prefix> [<Vulkan-Headers include>]]
 #   <SDL3 prefix>: an SDL3 install (cmake --install of SDL's SDL3-<x.y.z>.tar.gz); default: the system's
 #   <Vulkan-Headers include>: default: the system's
 #                                                    -> private/release/ProjectHorizons-<version>-linux-x64.tar.gz
 # needs: clang, cmake, ninja, patchelf, libvulkan-dev, libvpx-dev, libvorbis-dev, python3, the .NET 10 SDK and zlib1g-dev
 #        (the shader tool, NativeAOT), and the network (zig from ziglang.org, checked against its SHA-256)
-cd "$(dirname "$0")/.." || exit 1
+cd "$(dirname "$0")/../.." || exit 1
 set -e
-VER=${1:?usage: tools/package_release_linux.sh <version> [<SDL3 prefix> [<Vulkan-Headers include>]]}
+VER=${1:?usage: tools/release/package_release_linux.sh <version> [<SDL3 prefix> [<Vulkan-Headers include>]]}
 SDL=${2:-}
 VKH=${3:-}
 [ "$(uname)" = Linux ] || { echo "Linux only"; exit 1; }
@@ -61,8 +61,8 @@ for lib in libSDL3.so.0 libvpx.so libvorbis.so.0 libogg.so.0; do
     # file. A library no dpkg package owns (another system, one built here) only warns.
     [ "$lib" = libSDL3.so.0 ] && continue
     pkg=$(dpkg -S "$(readlink -f "$path")" 2>/dev/null | head -1 | cut -d: -f1)
-    if [ -n "$pkg" ]; then tools/copy_notice.sh "$R/licenses" "${lib%%.so*}" required "/usr/share/doc/$pkg/copyright"
-    else tools/copy_notice.sh "$R/licenses" "${lib%%.so*}" optional; fi
+    if [ -n "$pkg" ]; then tools/release/copy_notice.sh "$R/licenses" "${lib%%.so*}" required "/usr/share/doc/$pkg/copyright"
+    else tools/release/copy_notice.sh "$R/licenses" "${lib%%.so*}" optional; fi
 done
 for f in "$R/acnh" "$R/acnh_compat" "$R/Project Horizons Launcher" "$R"/lib*.so*; do patchelf --set-rpath '$ORIGIN' "$f"; done
 echo "needs: $(objdump -T "$R/acnh" "$R/acnh_compat" "$R/Project Horizons Launcher" "$R/acnh_prepare" "$R"/lib*.so* | grep -o 'GLIBC_[0-9.]*\|GLIBCXX_[0-9.]*' |
@@ -89,9 +89,9 @@ exec "./Project Horizons Launcher" "$@"
 EOF
 chmod +x "$R/Start Project Horizons.sh"
 # The pt-BR translation, which the player copies into the game folder (mod_fetch.cpp).
-tools/bundle_mods.sh "$R"
+tools/release/bundle_mods.sh "$R"
 cp recomplauncher.json "$R/recomplauncher.json"  # RecompLauncher sets the game up and starts it (README.md)
-tools/release_readme.sh "$R" linux "$VER" "$BUILD"
+tools/release/release_readme.sh "$R" linux "$VER" "$BUILD"
 # A tarball keeps the executables executable.
 tar -czf "$OUT.tar.gz" -C "$OUT" ProjectHorizons
 rm -rf "${OUT:?}"

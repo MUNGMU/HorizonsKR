@@ -1,7 +1,7 @@
 // A sampling CPU profiler for the recompiled code (NX_CPU_PROFILE=<interval in us>, e.g. 1000). macOS's `sample` takes
 // seconds per sample on a binary this size; here a thread sends SIGPROF to the registered threads (the game thread that
 // presents, the replay thread) at that interval, the handler stores the interrupted pc in a ring, and every 20 s the
-// counts per pc are written to <data root>/cpu_profile_<thread>.txt with the image slide, for tools/cpu_profile.py to
+// counts per pc are written to <data root>/cpu_profile_<thread>.txt with the image slide, for tools/profile/cpu_profile.py to
 // name the functions (their symbols are local: dladdr cannot).
 #include <signal.h>
 #include <pthread.h>
@@ -159,7 +159,7 @@ void sampler() {
                 }
                 std::fclose(f);
             }
-            // Stacks: "<count> <pc> <caller> <caller>...", for tools/cpu_profile.py --inclusive.
+            // Stacks: "<count> <pc> <caller> <caller>...", for tools/profile/cpu_profile.py --inclusive.
             if (FILE* f = plat::fopen_utf8(plat::data_root() + "/cpu_stacks_" + p.name + ".txt", "w")) {
                 std::fprintf(f, "slide %llx samples %llu interval_us %llu\n", (unsigned long long)image_slide(),
                              (unsigned long long)p.samples, (unsigned long long)interval_us());

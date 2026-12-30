@@ -1052,7 +1052,7 @@ int main(int argc, char** argv) {
     // Descriptor sets as Metal argument buffers (MoltenVK's default) cost the replay milliseconds a frame for the same
     // picture. Off; an MVK_CONFIG_USE_METAL_ARGUMENT_BUFFERS set wins.
     setenv("MVK_CONFIG_USE_METAL_ARGUMENT_BUFFERS", "0", 0);
-    // A release package: the Vulkan loader and MoltenVK beside the player (tools/package_release_mac.sh), before any
+    // A release package: the Vulkan loader and MoltenVK beside the player (tools/release/package_release_mac.sh), before any
     // installed ones. A VK_DRIVER_FILES or SDL_VULKAN_LIBRARY in the environment wins.
 #if NX_IOS
     // MoltenVK is the Vulkan library itself (no loader, no ICD file), in the app's Frameworks: a framework or a plain

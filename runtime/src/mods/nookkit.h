@@ -121,7 +121,7 @@ int64_t resource_size(const std::string& name, const std::string& file);
 // The game looks sizes up through it (acnh/resource_sizes.cpp): the table is left as it is
 extern bool resource_sizes_hooked;
 
-// For tests/nookkit_test.cpp: the msbt files of an archive that do not rebuild to the same bytes (-1: the archive
+// For tests/mods/nookkit_test.cpp: the msbt files of an archive that do not rebuild to the same bytes (-1: the archive
 // cannot be read), one message's text (UTF-16, NUL included; empty when not there), and a file of a SARC.
 int roundtrip_failures(const std::string& sarc_zs);
 std::u16string message_text(const std::string& sarc_zs, const std::string& file, const std::string& label);

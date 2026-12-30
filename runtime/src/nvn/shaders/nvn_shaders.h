@@ -7,7 +7,7 @@
 // buffer. That is what this file provides.
 //
 // Everything above "the runtime cache" is plain C++ with no dependency on the rest of the runtime, so that
-// tests/shader_cache_test.cpp can run the same code over all the game's shaders (build with -DNX_SHADERS_STANDALONE).
+// tests/nvn/shader_cache_test.cpp can run the same code over all the game's shaders (build with -DNX_SHADERS_STANDALONE).
 #pragma once
 
 #include <cstddef>

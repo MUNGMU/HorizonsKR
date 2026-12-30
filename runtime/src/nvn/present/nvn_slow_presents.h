@@ -1,5 +1,5 @@
 // Frames below their rate with each repeated present longer than a refresh: for the log only, the pacing does not
-// depend on it. No Vulkan here: tests/pacing_test.cpp.
+// depend on it. No Vulkan here: tests/nvn/pacing_test.cpp.
 #pragma once
 #include <cstdint>
 #include <set>

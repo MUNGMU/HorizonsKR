@@ -1,4 +1,4 @@
-// Which controller holds each player on Windows (platform_sdl.cpp). No SDL calls here: tests/pad_choice_test.cpp.
+// Which controller holds each player on Windows (platform_sdl.cpp). No SDL calls here: tests/input/pad_choice_test.cpp.
 #pragma once
 #include <algorithm>
 #include <cstdint>

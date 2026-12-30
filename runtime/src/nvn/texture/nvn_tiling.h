@@ -2,7 +2,7 @@
 // straight into NVN memory pools; Vulkan's vkCmdCopyBufferToImage wants rows of texels, so every texture the game
 // fills this way is untiled once on its way to the host GPU.
 //
-// Self-contained on purpose (no nvn.h, no Vulkan): tests/tiling_test.cpp compiles it on its own.
+// Self-contained on purpose (no nvn.h, no Vulkan): tests/nvn/tiling_test.cpp compiles it on its own.
 #pragma once
 
 #include <cstdint>

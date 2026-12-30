@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """The function each indirect call of a game mostly calls (prepare/gamelib/calls/<build id>.txt): called by name.
 
-usage: tools/hot_calls.py <counts>... --out prepare/gamelib/calls/<build id>.txt
+usage: tools/profile/hot_calls.py <counts>... --out prepare/gamelib/calls/<build id>.txt
 Each <counts> file is one run played with NX_CALL_COUNTS=<file> (runtime/src/core/loader.cpp) on a library prepared into a new
 folder with NX_GL_COUNT=1, which has no such calls: play what players do. Every run weighs the same, however long.
 A call is taken when it mostly goes to one function; the rest would only gain a wrong guess. Give prepare/recomp/SOURCE a

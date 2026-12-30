@@ -6,14 +6,14 @@
 # (prepare/README.md) with the tools in Contents/Resources/tools: zig (tools/fetch_zig.py) and the shader tool
 # (tools/build_shader_tool.py); acnh_prepare, its command line, is beside the launcher. The player plays that folder
 # (game/macos-arm64/).
-# usage: tools/package_release_mac.sh <version>      -> private/release/ProjectHorizons-<version>-macOS-arm64.zip
+# usage: tools/release/package_release_mac.sh <version>      -> private/release/ProjectHorizons-<version>-macOS-arm64.zip
 # needs: cmake, ninja, brew install sdl3 molten-vk vulkan-loader vulkan-headers libvpx libvorbis; python3, the .NET 10
 #        SDK (the shader tool, NativeAOT) and the network (zig from ziglang.org)
-cd "$(dirname "$0")/.." || exit 1
+cd "$(dirname "$0")/../.." || exit 1
 set -e
 # The oldest macOS the package runs on: the compiler, Info.plist and the check at the end follow it.
 export MACOSX_DEPLOYMENT_TARGET=${MACOSX_DEPLOYMENT_TARGET:-15.0}
-VER=${1:?usage: tools/package_release_mac.sh <version>}
+VER=${1:?usage: tools/release/package_release_mac.sh <version>}
 [ "$(uname)" = Darwin ] || { echo "macOS only"; exit 1; }
 git diff --quiet HEAD -- || { echo "uncommitted changes: commit first (the package is made from HEAD)"; exit 1; }
 BREW=$(brew --prefix)
@@ -70,12 +70,12 @@ PLIST
 notice() {  # <library>: the licence files of the Homebrew keg it is in (<...>/Cellar/<name>/<version>)
     local real rest name keg
     real=$(python3 -c 'import os, sys; print(os.path.realpath(sys.argv[1]))' "$1")
-    case $real in */Cellar/*/*/*) ;; *) tools/copy_notice.sh "$R/licenses" "$(basename "$1" .dylib)" optional; return ;; esac
+    case $real in */Cellar/*/*/*) ;; *) tools/release/copy_notice.sh "$R/licenses" "$(basename "$1" .dylib)" optional; return ;; esac
     rest=${real#*/Cellar/}
     name=${rest%%/*}
     rest=${rest#*/}
     keg=${real%%/Cellar/*}/Cellar/$name/${rest%%/*}
-    tools/copy_notice.sh "$R/licenses" "$name" optional "$keg"/LICEN[CS]E* "$keg"/COPYING* "$keg"/COPYRIGHT*
+    tools/release/copy_notice.sh "$R/licenses" "$name" optional "$keg"/LICEN[CS]E* "$keg"/COPYING* "$keg"/COPYRIGHT*
 }
 bundle() {  # <binary>: its Homebrew dependencies, recursively
     local dep base
@@ -113,7 +113,7 @@ cat > "$APP/Contents/Resources/MoltenVK_icd.json" <<'ICD'
 ICD
 # The pt-BR translation (Resources: data, not code), which the player copies into the game folder (mod_fetch.cpp).
 # Before the signature, which covers it.
-tools/bundle_mods.sh "$APP/Contents/Resources"
+tools/release/bundle_mods.sh "$APP/Contents/Resources"
 # The preparation's tools, where the launcher and acnh_prepare look for them in the app (launcher/prepare_job.cpp,
 # prepare/prepare_cli.cpp: ../Resources/tools from Contents/MacOS): tools/zig/zig (trimmed to the four targets, with
 # the sizes.txt the preparation checks it against) and tools/shaders/spirv_harness (NativeAOT: no .NET needed where it
@@ -156,7 +156,7 @@ open ProjectHorizons.app
 CMD
 chmod +x "$R/Start Project Horizons.command"
 cp recomplauncher.json "$R/recomplauncher.json"  # RecompLauncher sets the game up and starts it (README.md)
-tools/release_readme.sh "$R" macos "$VER" "$BUILD"
+tools/release/release_readme.sh "$R" macos "$VER" "$BUILD"
 (cd "$OUT" && ditto -c -k --sequesterRsrc --keepParent ProjectHorizons "../$(basename "$OUT").zip")
 rm -rf "${OUT:?}"
 ls -la "$OUT.zip"
