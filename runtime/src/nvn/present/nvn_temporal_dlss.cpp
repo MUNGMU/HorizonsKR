@@ -11,6 +11,7 @@
 
 #include "core/config.h"
 #include "platform/platform.h"
+#include "util/env.h"
 
 #if defined(_WIN32) && defined(NX_DLSS)
 #ifndef WIN32_LEAN_AND_MEAN
@@ -160,7 +161,7 @@ bool dlss_evaluate(const TemporalInputs& in) {
         ep.pInBiasCurrentColorMask = &bias;
     }
     // NX_TAA_JITTER_SIGN=-1 (bisecting a wobble at rest): the jitter DLSS is told, mirrored.
-    static const float js = std::getenv("NX_TAA_JITTER_SIGN") ? float(std::atof(std::getenv("NX_TAA_JITTER_SIGN"))) : 1.0f;
+    static const float js = float(env_double("NX_TAA_JITTER_SIGN", 1.0));
     ep.InJitterOffsetX = js * in.jx, ep.InJitterOffsetY = js * in.jy;
     ep.InRenderSubrectDimensions = {g.w, g.h};
     ep.InReset = in.reset ? 1 : 0;

@@ -6,6 +6,7 @@
 #include <nx/runtime.h>
 
 #include "nfc/nfp_host.h"
+#include "util/env.h"
 
 namespace nx {
 
@@ -18,7 +19,7 @@ constexpr uint32_t kAppAreaMissing = 115 | (128u << 9);
 
 bool nfp_trace() {
     static int on = -1;
-    if (on < 0) on = std::getenv("NX_NFP_TRACE") && std::getenv("NX_NFP_TRACE")[0] == '1' ? 1 : 0;
+    if (on < 0) on = env_on("NX_NFP_TRACE");
     return on != 0;
 }
 

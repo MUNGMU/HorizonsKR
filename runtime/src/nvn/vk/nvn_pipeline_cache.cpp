@@ -17,6 +17,7 @@
 #include "nvn/vk/nvn_vk.h"
 #include "platform/platform.h"
 #include "saves/save_storage.h"
+#include "util/env.h"
 #include "util/files.h"
 
 namespace nx::nvn {
@@ -56,13 +57,7 @@ VkPipelineCache pipeline_cache() {
     p_vkGetPhysicalDeviceProperties(vk_physical(), &p);
     g_path = pipeline_cache_file();
     std::vector<uint8_t> data;
-    if (FILE* f = plat::fopen_utf8(g_path, "rb")) {
-        plat::fseek64(f, 0, SEEK_END);
-        int64_t n = plat::ftell64(f);
-        plat::fseek64(f, 0, SEEK_SET);
-        if (n > 0) data.resize(size_t(n)), data.resize(std::fread(data.data(), 1, data.size(), f));
-        std::fclose(f);
-    }
+    read_file(u8_path(g_path), data);
     VkPipelineCacheCreateInfo ci{VK_STRUCTURE_TYPE_PIPELINE_CACHE_CREATE_INFO};
     ci.initialDataSize = data.size();
     ci.pInitialData = data.empty() ? nullptr : data.data();
@@ -181,12 +176,8 @@ static void warm_save() {
     std::unique_lock lk(cache_mutex(), std::try_to_lock);
     if (!lk || g_new_recs.empty() || !g_cache) return;
     std::string path = keys_path();
-    bool fresh = true;
-    if (FILE* t = plat::fopen_utf8(path, "rb")) {
-        uint32_t head[2] = {};
-        fresh = !(std::fread(head, 4, 2, t) == 2 && head[0] == kKeysMagic && head[1] == sizeof(WarmRec));
-        std::fclose(t);
-    }
+    uint32_t had[2];
+    const bool fresh = read_start(u8_path(path), had, sizeof had) != sizeof had || had[0] != kKeysMagic || had[1] != sizeof(WarmRec);
     if (FILE* f = plat::fopen_utf8(path, fresh ? "wb" : "ab")) {
         if (fresh) {
             uint32_t head[2] = {kKeysMagic, uint32_t(sizeof(WarmRec))};
@@ -207,7 +198,7 @@ void note_module_created(uint64_t ns) {
 // the replay spent on shaders in between, so a stutter report says whether it was a shader build or something else.
 // NX_HITCH_MS=<ms> sets the threshold; 300 lines at most per run.
 void present_hitch_check(uint64_t replay_ns, uint64_t upload_bytes, uint64_t present_ns, uint64_t fence_ns) {
-    static const double limit = std::getenv("NX_HITCH_MS") ? std::atof(std::getenv("NX_HITCH_MS")) : 50.0;
+    static const double limit = env_double("NX_HITCH_MS", 50.0);
     static uint64_t last = 0, presents = 0;
     static int lines = 0;
     uint64_t now = plat::monotonic_ns();

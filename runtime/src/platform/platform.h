@@ -12,6 +12,7 @@
 #include <vector>
 
 #include "input/input_device.h"
+#include "util/env.h"
 
 // The runtime's functions and variables the recompiled code calls (cpu.h, runtime.h, the generated funcs.h). On
 // Android the game's code is its own library (libacnh_game.so) and these are exported to it from the app's.
@@ -278,7 +279,7 @@ inline bool live_files() {
 // Debugging files polled while the game runs (trace_cmds, trace_draws, skip_fs, uw_nosqueeze, uw_trace): some are
 // checked every few thousand draws, hundreds of file opens a second. Only with NX_DEBUG_FILES=1.
 inline bool debug_files() {
-    static const bool on = std::getenv("NX_DEBUG_FILES") && std::getenv("NX_DEBUG_FILES")[0] == '1';
+    static const bool on = env_on("NX_DEBUG_FILES");
     return on;
 }
 // Ends the process when its memory footprint passes NX_MEM_LIMIT_GB (default: each system's own); logs it every 30 s (macOS).

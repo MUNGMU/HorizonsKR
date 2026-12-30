@@ -24,6 +24,7 @@
 #include "nvn/present/nvn_ultrawide.h"
 #include "nvn/vk/nvn_vk.h"
 #include "platform/platform.h"
+#include "util/env.h"
 
 namespace nx {
 void svc_profile_mark(int role);
@@ -281,10 +282,7 @@ void QueueWaitSync(CPU& c) { c.x[0] = 1; }  // NVNboolean (NVNqueue*, const NVNs
 // NX_PRESENT_INTERVAL=<n>: the window presents every n-th vsync whatever the game asks (2 = 30 fps, 1 = 60 fps). For
 // measuring how a game's logic follows the interval (a 60 fps mode needs its time step to follow).
 int forced_interval(int asked) {
-    static const int forced = [] {
-        const char* e = std::getenv("NX_PRESENT_INTERVAL");
-        return e ? std::atoi(e) : 0;
-    }();
+    static const int forced = env_int("NX_PRESENT_INTERVAL");
     return forced > 0 ? forced : asked;
 }
 
@@ -359,7 +357,7 @@ void WindowSetPresentInterval(CPU& c) {
 // thousands of frames and a frame-numbered input script would lose its place).
 void pace_present(double interval) {
     static const bool off = std::getenv("NX_NO_FRAME_LIMIT") != nullptr;
-    static const uint64_t fast_until = std::getenv("NX_FAST_UNTIL") ? std::strtoull(std::getenv("NX_FAST_UNTIL"), nullptr, 10) : 0;
+    static const uint64_t fast_until = env_u64("NX_FAST_UNTIL");
     static uint64_t next = 0;
     if (off || interval <= 0) return;
     if (g_frame < fast_until) interval = 1;

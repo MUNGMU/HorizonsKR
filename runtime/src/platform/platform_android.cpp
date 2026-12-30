@@ -63,6 +63,7 @@
 #include "ui/amiibo_importer.h"
 #include "ui/i18n.h"
 #include "ui/ui.h"
+#include "util/env.h"
 
 #ifndef MAP_FIXED_NOREPLACE
 #define MAP_FIXED_NOREPLACE 0x100000
@@ -1506,8 +1507,7 @@ static std::vector<std::string> external_files_dirs(android_app* app) {
 extern "C" void __llvm_profile_set_filename(const char*);
 extern "C" int __llvm_profile_write_file(void);
 static void pgo_writer(void*) {
-    const char* e = std::getenv("NX_PGO_SECONDS");
-    nx::plat::sleep_ns(int64_t(e ? std::atoi(e) : 240) * 1'000'000'000);
+    nx::plat::sleep_ns(int64_t(nx::env_int("NX_PGO_SECONDS", 240)) * 1'000'000'000);
     static std::string path = nx::plat::data_root() + "/acnh.profraw";
     for (;;) {
         __llvm_profile_set_filename(path.c_str());

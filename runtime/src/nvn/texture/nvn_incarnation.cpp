@@ -20,6 +20,7 @@
 #include <vector>
 
 #include "nvn/api/nvn.h"
+#include "util/env.h"
 
 namespace nx::nvn {
 
@@ -42,10 +43,7 @@ uint64_t next_epoch(uint64_t key) {
 ChangeTable g_changes;
 
 bool texture_race_old() {
-    static const bool old = [] {
-        const char* e = std::getenv("NX_TEXTURE_RACE_OLD");
-        return e && e[0] == '1';
-    }();
+    static const bool old = env_on("NX_TEXTURE_RACE_OLD");
     return old;
 }
 
@@ -174,10 +172,7 @@ ReplayScope::ReplayScope(uint64_t lists_epoch) {
 ReplayScope::~ReplayScope() { t_replay.mark = 0, t_replay.serial = 0; }
 
 bool resolve_cache_on() {
-    static const bool on = [] {
-        const char* e = std::getenv("NX_RESOLVE_CACHE");
-        return !(e && e[0] == '0');
-    }();
+    static const bool on = env_on("NX_RESOLVE_CACHE", true);
     return on;
 }
 

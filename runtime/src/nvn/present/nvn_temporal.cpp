@@ -35,6 +35,7 @@
 #include "nvn/present/nvn_ultrawide.h"
 #include "nvn/vk/nvn_vk.h"
 #include "platform/platform.h"
+#include "util/env.h"
 #include <nx/runtime.h>
 
 #if defined(_WIN32) && (defined(NX_FFX) || defined(NX_DLSS))
@@ -651,7 +652,7 @@ static_assert(sizeof(MotionPush) == kMotionPushSize);
 // the 3D scene (a pass of its size); 0 for the rest (the UI, the screen target) and with it off. NX_TAA_MIP_BIAS: the
 // native part (default -1; 0: none).
 float draw_mip_bias() {
-    static const float base = std::getenv("NX_TAA_MIP_BIAS") ? float(std::atof(std::getenv("NX_TAA_MIP_BIAS"))) : -1.0f;
+    static const float base = float(env_double("NX_TAA_MIP_BIAS", -1.0));
     if (!temporal_on() || base == 0.0f) return 0.0f;
     const VkExtent2D pe = pass_extent();
     if (pe.width != g_scene_w.load(std::memory_order_relaxed) || pe.height != g_scene_h.load(std::memory_order_relaxed))
@@ -925,7 +926,7 @@ bool dispatch(const TemporalInputs& in, const TemporalFrame& fr) {
     dd.output = resource(*in.out, FFX_API_RESOURCE_STATE_UNORDERED_ACCESS);
     if (in.reactive) dd.reactive = resource(*in.reactive, FFX_API_RESOURCE_STATE_UNORDERED_ACCESS);
     // NX_TAA_JITTER_SIGN=-1 (bisecting a wobble at rest): the jitter FSR is told, mirrored.
-    static const float js = std::getenv("NX_TAA_JITTER_SIGN") ? float(std::atof(std::getenv("NX_TAA_JITTER_SIGN"))) : 1.0f;
+    static const float js = float(env_double("NX_TAA_JITTER_SIGN", 1.0));
     dd.jitterOffset = {js * in.jx, js * in.jy};
     dd.motionVectorScale = {float(g.w), float(g.h)};
     dd.renderSize = {g.w, g.h}, dd.upscaleSize = {g.dw, g.dh};
@@ -1097,7 +1098,7 @@ void temporal_reactive_draw(MotionPushBytes& out, bool added) {
 // where those stay put (`ident`, nvn_draw.cpp), by draw order elsewhere; a copy given another's history (the game
 // culls and re-sorts them) has its motion dropped by motion.comp.
 // NX_TAA_OBJECT_VERTICES=<n>: another limit (0: skinned draws only).
-const uint32_t kObjectVertices = std::getenv("NX_TAA_OBJECT_VERTICES") ? uint32_t(std::atoi(std::getenv("NX_TAA_OBJECT_VERTICES"))) : 8192;
+const uint32_t kObjectVertices = uint32_t(env_int("NX_TAA_OBJECT_VERTICES", 8192));
 struct Excluded {
     uint64_t draws = 0, verts = 0;
     uint32_t largest = 0, smallest = ~0u;
@@ -1349,11 +1350,11 @@ void temporal_before_tonemap(VkCommandBuffer cb, GpuImage& scene, const GpuImage
         static const bool view = std::getenv("NX_TAA_MV_VIEW") != nullptr;
         push.objects = (objects && !reset ? 1 : 0) | (view ? 2 : 0);
         // NX_TAA_OBJECT_LIMIT: pixels at 1440 lines (default 24): a run's or a bug's own motion in a frame stays under.
-        static const float limit = std::getenv("NX_TAA_OBJECT_LIMIT") ? float(std::atof(std::getenv("NX_TAA_OBJECT_LIMIT"))) : 24.0f;
+        static const float limit = float(env_double("NX_TAA_OBJECT_LIMIT", 24.0));
         push.limit = limit * float(scene.height) / 1440.0f;
         // NX_TAA_REACTIVE: how far the translucent effects' cover is trusted over the history (default 0.9, AMD's
         // ceiling; 0: no reactive mask).
-        static const float reactive_scale = std::getenv("NX_TAA_REACTIVE") ? float(std::atof(std::getenv("NX_TAA_REACTIVE"))) : 0.9f;
+        static const float reactive_scale = float(env_double("NX_TAA_REACTIVE", 0.9));
         push.reactive = objects ? om.reactive : 0, push.reactive_scale = reactive_scale;
         for (int r = 0; r < 4; r++)
             for (int c = 0; c < 4; c++) push.reproj[c * 4 + r] = float(reproj[r * 4 + c]);

@@ -13,6 +13,7 @@
 
 #include "nvn/vk/nvn_vk.h"
 #include "platform/platform.h"
+#include "util/env.h"
 
 namespace nx::nvn {
 
@@ -275,7 +276,7 @@ bool frame_dump_due(uint64_t presents) {
     if (left && presents % every == 0) return left--, true;
     // NX_DUMP_EVERY_S=<seconds>: a dump every <seconds> of wall time since the first present, so runs at different
     // frame rates are compared at equal wall times. The wall time is logged with the present number.
-    static const double every_s = std::getenv("NX_DUMP_EVERY_S") ? std::atof(std::getenv("NX_DUMP_EVERY_S")) : 0.0;
+    static const double every_s = env_double("NX_DUMP_EVERY_S");
     if (every_s > 0) {
         static uint64_t t0 = 0, next_ns = 0, last_presents = ~0ull;
         static bool last_due = false;

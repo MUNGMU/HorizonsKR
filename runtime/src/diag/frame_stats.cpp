@@ -20,6 +20,7 @@
 #include <vector>
 
 #include "platform/platform.h"
+#include "util/env.h"
 
 #if defined(__linux__) && !defined(__ANDROID__)
 #include <fcntl.h>
@@ -101,10 +102,7 @@ const Cpus& cpus() {
 
 int affinity_mode() {
     // 1 by default: frames reach the display more evenly than with the scheduler placing the threads.
-    static const int m = [] {
-        const char* e = std::getenv("NX_AFFINITY");
-        return e ? std::atoi(e) : 1;
-    }();
+    static const int m = env_int("NX_AFFINITY", 1);
     return m;
 }
 

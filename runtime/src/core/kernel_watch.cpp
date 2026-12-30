@@ -15,6 +15,7 @@
 #include "core/kernel_state.h"
 #include <nx/guest.h>
 #include "platform/platform.h"
+#include "util/env.h"
 
 namespace nx {
 
@@ -164,7 +165,7 @@ static void dump_threads() {
 static void stall_sampler(void*) {
     static const char* dump_env = std::getenv("NX_THREAD_DUMP_AT");
     uint64_t dump_at = dump_env ? plat::monotonic_ns() + uint64_t(std::atof(dump_env) * 1e9) : 0;
-    static const uint64_t report_ms = std::getenv("NX_STALL_MS") ? std::strtoull(std::getenv("NX_STALL_MS"), nullptr, 10) : 100;
+    static const uint64_t report_ms = env_u64("NX_STALL_MS", 100);
     const uint64_t sample_ns = report_ms * 600'000;
     uint64_t usual = 0;  // a frame's time of late, ns
     uint64_t last_frame = 0, since = plat::monotonic_ns();

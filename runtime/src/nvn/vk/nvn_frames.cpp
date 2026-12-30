@@ -40,6 +40,7 @@
 
 #include "nvn/vk/nvn_vk.h"
 #include "platform/platform.h"
+#include "util/env.h"
 
 namespace nx::nvn {
 
@@ -214,10 +215,7 @@ const uint8_t* g_late_hi = nullptr;  // the ranges' bounds: most reads are rejec
 uint64_t g_late_waits = 0, g_late_reads = 0, g_late_copies = 0;
 
 bool write_back_late() {
-    static const bool on = [] {
-        const char* e = std::getenv("NX_WRITE_BACK_LATE");
-        return !(e && e[0] == '0');
-    }();
+    static const bool on = env_on("NX_WRITE_BACK_LATE", true);
     return on;
 }
 
@@ -523,11 +521,6 @@ bool submit_part(Slot& s, VkSemaphore wait, VkSemaphore signal) {
     return r == VK_SUCCESS;
 }
 
-int env_int(const char* name) {
-    const char* e = std::getenv(name);
-    return e ? std::atoi(e) : 0;
-}
-
 // Ends the part being recorded (and its render pass; pending clears stay pending, as they are not tied to a command
 // buffer: the next pass on their targets takes them as load operations), queues it, and begins the next one.
 VkCommandBuffer next_part(Slot& s) {
@@ -551,8 +544,7 @@ VkCommandBuffer next_part(Slot& s) {
 bool pipelined() {
     static const bool on = [] {
         if (env_int("NX_ASYNC_GPU") > 0) return false;
-        const char* e = std::getenv("NX_PIPELINED");
-        return !e || std::atoi(e) > 0;
+        return env_int("NX_PIPELINED", 1) > 0;
     }();
     return on;
 }
@@ -594,7 +586,7 @@ void frame_init(VkCommandPool pool, uint32_t family, VkBuffer ring, uint8_t* rin
     }
     g_ring = ring, g_ring_ptr = ring_ptr, g_ring_size = ring_size;
 #if defined(__ANDROID__)
-    g_chunk_draws = std::getenv("NX_SUBMIT_CHUNK_DRAWS") ? uint64_t(env_int("NX_SUBMIT_CHUNK_DRAWS")) : 150;
+    g_chunk_draws = uint64_t(env_int("NX_SUBMIT_CHUNK_DRAWS", 150));
 #else
     g_chunk_draws = uint64_t(env_int("NX_SUBMIT_CHUNK_DRAWS"));
 #endif

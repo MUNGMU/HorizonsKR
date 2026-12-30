@@ -17,6 +17,7 @@
 #include "nvn/present/nvn_frame_cap.h"
 #include "platform/platform.h"
 #include "core/vblank_rate.h"
+#include "util/env.h"
 
 namespace nx {
 
@@ -24,8 +25,7 @@ namespace nx {
 // game whose logic steps one 1/60 s unit per present interval runs fast above 60.
 uint64_t display_period_ns() {
     static const uint64_t p = [] {
-        const char* e = std::getenv("NX_DISPLAY_HZ");
-        int hz = e ? std::atoi(e) : 0;
+        int hz = env_int("NX_DISPLAY_HZ");
         if (hz < 30 || hz > 360) return uint64_t(16'666'667);
         log("vi: display at %d Hz (NX_DISPLAY_HZ)", hz);
         return uint64_t(1'000'000'000ull / uint64_t(hz));

@@ -13,6 +13,7 @@
 #include <cstring>
 
 #include "util/bytes.h"
+#include "util/env.h"
 #include "util/files.h"
 
 #ifndef NX_SHADERS_STANDALONE
@@ -217,26 +218,22 @@ namespace {
 // each), then the data. A .spv missing from it is read from the folder. The folder's results.tsv is in it too, as
 // "results.tsv": read when the folder has none.
 struct SpirvPak {
-    FILE* f = nullptr;
+    File f;
     std::unordered_map<std::string, std::pair<uint64_t, uint64_t>> at;
 };
 SpirvPak& spirv_pak() {
     static SpirvPak p = [] {
         SpirvPak x;
         const std::string path = plat::data_root() + "/spirv.pak";
-        FILE* f = plat::fopen_utf8(path, "rb");
+        File f = open_file(u8_path(path), "rb");
         if (!f) return x;
         uint32_t head[2] = {};
-        if (std::fread(head, 4, 2, f) != 2 || head[0] != 0x314b5053 /* SPK1 */ || head[1] > 1u << 20) {
-            std::fclose(f);
+        if (std::fread(head, 4, 2, f.get()) != 2 || head[0] != 0x314b5053 /* SPK1 */ || head[1] > 1u << 20) {
             log("nvn: %s: not a SPIR-V pack", path.c_str());
             return x;
         }
         std::vector<uint8_t> index(size_t(head[1]) * 32);
-        if (std::fread(index.data(), 1, index.size(), f) != index.size()) {
-            std::fclose(f);
-            return x;
-        }
+        if (std::fread(index.data(), 1, index.size(), f.get()) != index.size()) return x;
         for (uint32_t k = 0; k < head[1]; k++) {
             const uint8_t* e = index.data() + size_t(k) * 32;
             uint64_t off, size;
@@ -244,7 +241,7 @@ SpirvPak& spirv_pak() {
             x.at.emplace(std::string(reinterpret_cast<const char*>(e), strnlen(reinterpret_cast<const char*>(e), 16)),
                          std::make_pair(off, size));
         }
-        x.f = f;
+        x.f = std::move(f);
         log("nvn: %zu shaders in %s", x.at.size(), path.c_str());
         return x;
     }();
@@ -292,7 +289,7 @@ bool read_spirv(const std::string& hash, std::string& out, int hdr = -1) {
     if (p.f) {
         if (auto it = p.at.find(hash); it != p.at.end()) {
             out.resize(size_t(it->second.second));
-            if (plat::read_at(p.f, it->second.first, out.data(), out.size()) == out.size()) return true;
+            if (plat::read_at(p.f.get(), it->second.first, out.data(), out.size()) == out.size()) return true;
         }
     }
     return read_file(u8_path(plat::data_root() + "/spirv/" + hash + ".spv"), out);
@@ -328,7 +325,7 @@ void finish(ShaderInfo& info) {
     info.written_storage = written_storage_bindings(&info);
     uniform_read_extents(info.spirv, info.uniform_extent);
     // NX_DEPTH_PASS_COLOUR=1: an effect's depth pass writes its yellow too (A/B).
-    static const bool depth_pass_colour = std::getenv("NX_DEPTH_PASS_COLOUR") && std::getenv("NX_DEPTH_PASS_COLOUR")[0] == '1';
+    static const bool depth_pass_colour = env_on("NX_DEPTH_PASS_COLOUR");
     info.depth_pass = info.stage == ShaderStage::Fragment && !depth_pass_colour && writes_depth_pass_yellow(info.spirv);
     info.masks_known = true;
     if (std::lock_guard lk(g_hdr_lock); g_hdr_replaced.count(info.hash)) info.hdr_replacement = true;

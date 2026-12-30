@@ -17,6 +17,7 @@
 #include "nvn/replay/nvn_draw_state.h"
 #include "nvn/present/nvn_ultrawide.h"
 #include "platform/platform.h"
+#include "util/env.h"
 
 namespace nx::nvn {
 
@@ -1568,7 +1569,7 @@ bool draw(VkCommandBuffer cb, const Targets& t, uint32_t mode, bool indexed, con
     static const uint64_t snap_from = snap_fs.find('@') != std::string::npos
                                           ? std::strtoull(snap_fs.c_str() + snap_fs.find('@') + 1, nullptr, 10) : 0;
     static int snap_count = 0;
-    static const int snap_max = std::getenv("NX_SNAP_FS_MAX") ? std::atoi(std::getenv("NX_SNAP_FS_MAX")) : 8;
+    static const int snap_max = env_int("NX_SNAP_FS_MAX", 8);
     bool snap_by_fs = !snap_fs.empty() && (*g_stats).done >= snap_from && snap_count < snap_max &&
                       ((fs && snap_fs.find(fs->hash) != std::string::npos) ||
                        snap_fs.find(vs->hash) != std::string::npos) &&

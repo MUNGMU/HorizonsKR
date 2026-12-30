@@ -31,6 +31,7 @@
 #include "nvn/vk/nvn_vk.h"
 #include "ui/ui.h"
 #include "platform/platform.h"
+#include "util/env.h"
 #if NX_IOS
 #include "mtl/nxn_bridge.h"
 #endif
@@ -262,7 +263,7 @@ bool open_gpu() {
     }
     // An integrated GPU shares the package's power budget with the CPU: ask the desktop for its performance profile
     // (NX_POWER_PROFILE=1: also with a discrete GPU; 0: never). frame_stats.cpp.
-    if (g_integrated || (std::getenv("NX_POWER_PROFILE") && std::getenv("NX_POWER_PROFILE")[0] == '1'))
+    if (g_integrated || env_on("NX_POWER_PROFILE"))
         plat::request_performance_profile();
 
     g_gipa = reinterpret_cast<void*>(gipa);
@@ -1703,7 +1704,7 @@ void gpu_present(uint64_t texture, const int32_t* crop, double interval) {
         // FIFO (VSync): the real frame is queued right behind the generated one and the display shows them a refresh
         // apart, by itself; a half-frame sleep would make the replay thread wait (replay + delay per game frame).
         // Without FIFO, or NX_FG_SLEEP=1: the sleep.
-        static const bool sleep_env = std::getenv("NX_FG_SLEEP") && std::getenv("NX_FG_SLEEP")[0] == '1';
+        static const bool sleep_env = env_on("NX_FG_SLEEP");
         if (sleep_env || !g_fifo.load()) {
             uint64_t at = plat::monotonic_ns() + framegen_real_delay_ns(), slept = plat::monotonic_ns();
             lk.unlock();

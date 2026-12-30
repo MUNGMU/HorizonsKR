@@ -23,6 +23,7 @@
 #include "nvn/replay/nvn_draw_state.h"
 #include "nvn/vk/nvn_vk.h"
 #include "platform/platform.h"
+#include "util/env.h"
 
 namespace nx::nvn {
 
@@ -71,10 +72,7 @@ struct Range64 {
 }  // namespace
 
 bool parallel_plan_on() {
-    static const bool on = [] {
-        const char* e = std::getenv("NX_PARALLEL_PLAN");
-        return e && e[0] == '1';
-    }();
+    static const bool on = env_on("NX_PARALLEL_PLAN");
     return on;
 }
 
@@ -279,8 +277,7 @@ void worker_main(int w) {
     // Ahead of the game's other threads on the big cores: at the default priority the workers are often preempted.
     // NX_PARALLEL_NICE: the nice value (Android lets an app go down to -19).
     {
-        const char* e = std::getenv("NX_PARALLEL_NICE");
-        int nice = e ? std::atoi(e) : -19;
+        int nice = env_int("NX_PARALLEL_NICE", -19);
         int r = setpriority(PRIO_PROCESS, int(gettid()), nice);
         if (w == 0) log("nvn/vk: parallel replay workers at nice %d (%s)", nice, r == 0 ? "ok" : std::strerror(errno));
     }
@@ -304,8 +301,7 @@ void start_workers() {
     static bool started = false;
     if (started) return;
     started = true;
-    const char* e = std::getenv("NX_PARALLEL_WORKERS");
-    g_workers = std::clamp(e ? std::atoi(e) : 3, 1, 3);  // and the replay thread: kMaxWorkers (nvn_frames.cpp) = 4
+    g_workers = std::clamp(env_int("NX_PARALLEL_WORKERS", 3), 1, 3);  // and the replay thread: kMaxWorkers (nvn_frames.cpp) = 4
     for (int w = 0; w < g_workers; w++) std::thread(worker_main, w).detach();
     log("nvn/vk: parallel replay with %d worker threads (NX_PARALLEL_REPLAY)", g_workers);
 }
@@ -351,7 +347,7 @@ bool run_region(VkCommandBuffer& cb, Targets& st, size_t a, size_t b, uint64_t d
     // A chunk per thread and one more (the replay thread walks first); a large region in more, to even them out.
     // Several chunks per thread: the workers (on cores the game's threads use too) are slower than the replay thread,
     // and taking chunks as they free up evens that out. NX_PARALLEL_CHUNK: draws per chunk.
-    static const uint64_t per_chunk = std::getenv("NX_PARALLEL_CHUNK") ? std::strtoull(std::getenv("NX_PARALLEL_CHUNK"), nullptr, 10) : 96;
+    static const uint64_t per_chunk = env_u64("NX_PARALLEL_CHUNK", 96);
     const uint64_t chunks = std::clamp<uint64_t>(draws / std::max<uint64_t>(per_chunk, 16), uint64_t(threads), 64);
     const uint64_t per = (draws + chunks - 1) / chunks;
     g_jobs.clear();
@@ -457,7 +453,7 @@ void parallel_replay(VkCommandBuffer& cb, Targets& st, const std::vector<std::sh
     g_flat.clear();
     for (size_t k = 0; k < lists.size(); k++) flatten(*lists[k], 0, k, g_flat);
     g_pstats.flatten_ns += plat::monotonic_ns() - t0;
-    static const uint64_t kMinRegion = std::getenv("NX_PARALLEL_MIN") ? std::strtoull(std::getenv("NX_PARALLEL_MIN"), nullptr, 10) : 64;  // draws
+    static const uint64_t kMinRegion = env_u64("NX_PARALLEL_MIN", 64);  // draws
     const size_t n = g_flat.size();
     size_t i = 0;
     while (i < n) {

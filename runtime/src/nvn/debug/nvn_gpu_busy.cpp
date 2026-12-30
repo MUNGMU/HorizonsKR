@@ -12,6 +12,7 @@
 #include <vector>
 
 #include "nvn/vk/nvn_vk.h"
+#include "util/env.h"
 
 namespace nx::nvn {
 
@@ -42,10 +43,7 @@ uint64_t read_sysfs(const char* path) {
 }  // namespace
 
 bool gpu_busy_on() {
-    static const bool on = [] {
-        const char* e = std::getenv("NX_GPU_PROFILE");
-        return e && std::atoi(e) == 3;
-    }();
+    static const bool on = env_int("NX_GPU_PROFILE") == 3;
     return on;
 }
 

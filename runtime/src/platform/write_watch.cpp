@@ -16,6 +16,7 @@
 #include <utility>
 
 #include "platform/platform.h"
+#include "util/env.h"
 
 #if defined(_WIN32)
 #include <vector>
@@ -47,10 +48,7 @@ uint64_t page_size() {
 }
 
 bool enabled() {
-    static const bool on = [] {
-        const char* e = std::getenv("NX_WRITE_WATCH");
-        return !(e && e[0] == '0');
-    }();
+    static const bool on = env_on("NX_WRITE_WATCH", true);
     return on;
 }
 
@@ -129,10 +127,7 @@ constexpr int kWatches = 16;
 Watch g_watches[kWatches];
 
 bool enabled() {
-    static const bool on = [] {
-        const char* e = std::getenv("NX_WRITE_WATCH");
-        return !(e && e[0] == '0');
-    }();
+    static const bool on = env_on("NX_WRITE_WATCH", true);
     return on;
 }
 

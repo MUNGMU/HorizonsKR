@@ -6,6 +6,7 @@
 #include "hle/ipc.h"
 #include "core/kernel.h"
 #include "nfc/nfp_host.h"
+#include "util/env.h"
 
 namespace nx {
 
@@ -23,7 +24,7 @@ bool g_nfc_ipc_init = false;
 
 bool nfp_ipc_log() {
     static int on = -1;
-    if (on < 0) on = std::getenv("NX_NFP_TRACE") && std::getenv("NX_NFP_TRACE")[0] == '1' ? 1 : 0;
+    if (on < 0) on = env_on("NX_NFP_TRACE");
     return on != 0;
 }
 

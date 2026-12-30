@@ -12,6 +12,7 @@
 
 #include "nvn/vk/nvn_vk.h"
 #include "platform/platform.h"
+#include "util/env.h"
 
 namespace nx::nvn {
 
@@ -43,10 +44,7 @@ void run() {
 }  // namespace
 
 bool janitor_on() {
-    static const bool on = [] {
-        const char* e = std::getenv("NX_JANITOR");
-        return !(e && e[0] == '0');
-    }();
+    static const bool on = env_on("NX_JANITOR", true);
     return on;
 }
 

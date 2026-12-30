@@ -10,6 +10,7 @@
 #include "nvn/replay/nvn_draw_state.h"
 #include "nvn/present/nvn_ultrawide.h"
 #include "nvn/vk/nvn_vk.h"
+#include "util/env.h"
 
 namespace nx::nvn {
 
@@ -40,10 +41,7 @@ std::mutex g_blocks_lock;
 std::vector<std::unique_ptr<MemoryBlock>> g_blocks;
 
 bool blocks_on() {
-    static const bool on = [] {
-        const char* e = std::getenv("NX_IMAGE_BLOCKS");
-        return !(e && e[0] == '0');
-    }();
+    static const bool on = env_on("NX_IMAGE_BLOCKS", true);
     return on;
 }
 
@@ -142,10 +140,7 @@ std::map<StorageKey, std::weak_ptr<GpuImage>> g_live_images;
 // every frame; assets keep the weak rule. NX_RT_KEEP=0: off.
 std::map<StorageKey, std::shared_ptr<GpuImage>> g_kept_targets;
 bool keep_targets() {
-    static const bool on = [] {
-        const char* e = std::getenv("NX_RT_KEEP");
-        return !(e && e[0] == '0');
-    }();
+    static const bool on = env_on("NX_RT_KEEP", true);
     return on;
 }
 

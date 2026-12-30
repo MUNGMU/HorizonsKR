@@ -11,6 +11,7 @@
 
 #include "nvn/replay/nvn_draw_state.h"
 #include "nvn/present/nvn_ultrawide.h"
+#include "util/env.h"
 
 namespace nx::nvn {
 uint64_t bound_generation();  // nvn_draw.cpp
@@ -92,10 +93,7 @@ void lookup_handle(uint64_t handle, uint64_t& texture, SamplerInfo& sampler, Vie
         // names the registered memory (a texture registered in a new slot every frame, its struct reused for another
         // target before the replay). A target re-initialized in place (same memory, new size) is still followed.
         // NX_SNAPSHOT_MEMORY=0: this rule off.
-        static const bool memory_rule = [] {
-            const char* e = std::getenv("NX_SNAPSHOT_MEMORY");
-            return !(e && e[0] == '0');
-        }();
+        static const bool memory_rule = env_on("NX_SNAPSHOT_MEMORY", true);
         if (texture && e.snapshot) {
             Texture* now = get<Texture>(texture);
             Texture* then = get<Texture>(e.snapshot);
@@ -468,10 +466,7 @@ PerThread<uint64_t[4]> g_set_hits_by, g_set_misses_by;
 PerThread<uint32_t> g_set_used;
 
 bool set_cache_on() {
-    static const bool on = [] {
-        const char* e = std::getenv("NX_SET_CACHE");
-        return !(e && e[0] == '0') && !draw_slow(kSlowEmptySets);
-    }();
+    static const bool on = env_on("NX_SET_CACHE", true) && !draw_slow(kSlowEmptySets);
     return on;
 }
 

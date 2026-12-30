@@ -26,6 +26,7 @@
 #include "nvn/vk/nvn_pipeline.h"
 #include "nvn/present/nvn_ultrawide.h"
 #include "platform/platform.h"
+#include "util/env.h"
 
 namespace nx::nvn {
 
@@ -277,7 +278,7 @@ VkShaderModule module_of(const ShaderInfo* s, const uint8_t* kinds = nullptr, ui
         // pushes (nvn_temporal.cpp: live, the 3D scene's only); else, on a GPU without it, a constant in every fragment
         // shader alike (the UI's are sampled at their own size, where a negative bias changes nothing), when temporal
         // AA was on at boot.
-        static const float mip_bias = std::getenv("NX_TAA_MIP_BIAS") ? float(std::atof(std::getenv("NX_TAA_MIP_BIAS"))) : -1.0f;
+        static const float mip_bias = float(env_double("NX_TAA_MIP_BIAS", -1.0));
         if (mip_bias != 0.0f && s->stage == ShaderStage::Fragment) {
             std::vector<uint32_t> patched;
             if (motion && patch_mip_bias_push(code, patched)) code.swap(patched);
@@ -1299,10 +1300,7 @@ void pipeline_warm_step() {
     std::lock_guard lk(cache_mutex());
     adopt_finished();
     g_prewarm_inflight = g_inflight.size();
-    static const bool on = [] {
-        const char* e = std::getenv("NX_PIPE_PREWARM");
-        return !(e && e[0] == '0') && pool().threads > 0;
-    }();
+    static const bool on = env_on("NX_PIPE_PREWARM", true) && pool().threads > 0;
     if (!on) return;
     static size_t cursor = 0;
     static bool loaded = false;

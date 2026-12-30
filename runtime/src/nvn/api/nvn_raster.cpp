@@ -12,6 +12,7 @@
 #include <cstdlib>
 
 #include "nvn/replay/nvn_draw_state.h"
+#include "util/env.h"
 
 namespace nx::nvn {
 
@@ -73,10 +74,7 @@ float equal_slack_factor() {
 // wrote the same surface passes where the two land a few ulps apart. The same bias toward the camera makes those ties
 // fail. Off unless NX_GREATER_SLACK=1: an experiment.
 bool equal_slack_pass(const DepthStencilInfo& d) {
-    static const bool greater = [] {
-        const char* e = std::getenv("NX_GREATER_SLACK");
-        return e && e[0] == '1';
-    }();
+    static const bool greater = env_on("NX_GREATER_SLACK");
     if (d.depth_write || equal_slack_units() == 0.0f) return false;
     return d.depth_func == 3 || (d.depth_func == 5 && greater);
 }

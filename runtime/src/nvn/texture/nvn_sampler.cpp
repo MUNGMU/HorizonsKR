@@ -5,6 +5,7 @@
 #include <unordered_map>
 
 #include "nvn/vk/nvn_pipeline.h"
+#include "util/env.h"
 
 namespace nx::nvn {
 
@@ -33,8 +34,7 @@ VkSamplerAddressMode vk_wrap(uint32_t w) {  // NVN: 0 clamp, 1 repeat, 2 mirror 
 // text, unfiltered and depth-compare samplers keep the game's own. Unset, "game" or 1: the game's (the console's).
 float forced_anisotropy() {
     static const float v = [] {
-        const char* e = std::getenv("NX_ANISOTROPY");
-        int n = e ? std::atoi(e) : 0;
+        int n = env_int("NX_ANISOTROPY");
         if (n < 2 || !vk_features().samplerAnisotropy) return 0.0f;
         return float(std::min(n, 16));
     }();
@@ -103,10 +103,7 @@ uint64_t hash_memory(const uint8_t* p, uint64_t size) {
 void check_linear_content(Texture& t) {
     // Every 4th presented frame at most (hashing costs); a new glyph shows 3 frames late.
     uint64_t frame = g_frame.load(std::memory_order_relaxed) + 1;
-    static const uint64_t hash_small = [] {
-        const char* e = std::getenv("NX_HASH_SMALL");
-        return e ? std::strtoull(e, nullptr, 10) : 0;
-    }();
+    static const uint64_t hash_small = env_u64("NX_HASH_SMALL");
     bool small = hash_small && t.storage_size <= hash_small;
     if ((!t.stride && !small) || !t.memory || !t.image || t.image->rendered ||
         (t.hashed_submit && t.hashed_submit + (t.watched ? 1 : 4) > frame))

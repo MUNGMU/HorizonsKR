@@ -8,6 +8,7 @@
 #include <nx/runtime.h>
 
 #include "nfc/nfp_host.h"
+#include "util/env.h"
 
 namespace nx {
 
@@ -24,7 +25,7 @@ void fail(CPU& c, uint32_t r) { c.x[0] = r; }
 
 bool hid_nfc_trace() {
     static int on = -1;
-    if (on < 0) on = std::getenv("NX_HID_NFC_TRACE") && std::getenv("NX_HID_NFC_TRACE")[0] == '1' ? 1 : 0;
+    if (on < 0) on = env_on("NX_HID_NFC_TRACE");
     return on != 0;
 }
 

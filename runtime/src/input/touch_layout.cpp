@@ -18,6 +18,7 @@
 #include <vector>
 
 #include "core/config.h"
+#include "util/env.h"
 
 namespace nx::plat {
 
@@ -49,7 +50,6 @@ static_assert(kAcnhRightStick == 15);
 // How far from its centre a button, and the right stick, answers (radii): a little past the drawn edge.
 constexpr float kButtonReach = 1.35f, kStickReach = 1.2f;
 
-int env_int(const char* name, int fallback);
 
 float touch_size_scale() {
     static const int env = env_int("NX_TOUCH_SIZE", 0);
@@ -186,29 +186,18 @@ const TouchButton* acnh_buttons(float aspect) {
     return buf[next];
 }
 
-int env_int(const char* name, int fallback) {
-    const char* e = std::getenv(name);
-    return e && *e ? std::atoi(e) : fallback;
-}
-
 }  // namespace
 
 // NX_TOUCH_SHOW=0 (launcher: On-screen buttons off), or Settings > Controls > On-screen controls off (read live):
 // nothing is drawn and touches are ignored, except by the settings screen.
 bool touch_enabled() {
-    static const bool env_on = [] {
-        const char* e = std::getenv("NX_TOUCH_SHOW");
-        return !(e && e[0] == '0');
-    }();
-    return env_on && config_get_bool("input.touch_controls", true);
+    static const bool shown = env_on("NX_TOUCH_SHOW", true);
+    return shown && config_get_bool("input.touch_controls", true);
 }
 
 // NX_TOUCH_MIRROR=1 (left-handed): the stick takes the right half of the screen instead of the left.
 bool touch_mirrored() {
-    static const bool on = [] {
-        const char* e = std::getenv("NX_TOUCH_MIRROR");
-        return e && e[0] == '1';
-    }();
+    static const bool on = env_on("NX_TOUCH_MIRROR");
     return on;
 }
 

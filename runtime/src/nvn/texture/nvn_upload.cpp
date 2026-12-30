@@ -12,6 +12,7 @@
 #include "nvn/vk/nvn_pipeline.h"
 #include "nvn/texture/nvn_tiling.h"
 #include "platform/platform.h"
+#include "util/env.h"
 
 namespace nx::nvn {
 
@@ -119,10 +120,7 @@ bool staging_wanted(uint64_t size) {
 // Which uploads may get a staging buffer at all: 1 MB and up, and, once this submit has put a quarter of the ring
 // in the ring already (a scene load), 64 KB and up. NX_STAGING_LOAD=0: the 1 MB floor only.
 bool staging_candidate(uint64_t size) {
-    static const bool load = [] {
-        const char* e = std::getenv("NX_STAGING_LOAD");
-        return !(e && e[0] == '0');
-    }();
+    static const bool load = env_on("NX_STAGING_LOAD", true);
     if (size >= (1u << 20)) return true;
     uint64_t ring = frame_ring_size();
     return load && ring && size >= (64u << 10) && frame_upload_used() > ring / 4;

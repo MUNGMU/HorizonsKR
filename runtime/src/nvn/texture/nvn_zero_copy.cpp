@@ -14,6 +14,7 @@
 #include "nvn/replay/nvn_draw_state.h"
 #include "nvn/vk/nvn_vk.h"
 #include "platform/platform.h"
+#include "util/env.h"
 
 #include <algorithm>
 #include <atomic>
@@ -35,10 +36,7 @@ namespace {
 
 bool wanted() {
 #if defined(__ANDROID__)
-    static const bool on = [] {
-        const char* e = std::getenv("NX_ZERO_COPY");
-        return !(e && e[0] == '0');
-    }();
+    static const bool on = env_on("NX_ZERO_COPY", true);
     return on;
 #else
     return false;

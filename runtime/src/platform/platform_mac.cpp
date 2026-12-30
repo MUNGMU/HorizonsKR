@@ -70,6 +70,7 @@
 #include "input/mouse_hide.h"
 #include "input/pad_keys.h"
 #include "platform/platform.h"
+#include "util/env.h"
 #if NX_METAL
 #include "mtl/mtl_shaders.h"
 #endif
@@ -909,8 +910,7 @@ int vulkan_create_surface(void* instance, void* native_window, uint64_t* surface
 // what the process spends, where (the replay, the game's threads, Metal's, the audio...), to cut its heat.
 namespace {
 void thread_cpu_watch() {
-    const char* e = std::getenv("NX_THREAD_CPU");
-    const int every = e ? std::atoi(e) : 0;
+    const int every = env_int("NX_THREAD_CPU");
     if (every <= 0) return;
     std::thread([every] {
         pthread_setname_np("thread cpu");

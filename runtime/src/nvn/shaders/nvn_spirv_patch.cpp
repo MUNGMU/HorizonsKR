@@ -13,6 +13,7 @@
 #include <mutex>
 
 #include "nvn/vk/nvn_pipeline.h"
+#include "util/env.h"
 
 namespace nx::nvn {
 
@@ -664,20 +665,11 @@ std::vector<uint32_t> patched_spirv(const ShaderInfo* s, const uint8_t* kinds, u
         return !(e && e[0] == '0');
     }();
     if (zero_outputs && s->stage == ShaderStage::Vertex && zero_vertex_outputs(code, next)) code.swap(next);
-    static const bool invariant = [] {
-        const char* e = std::getenv("NX_INVARIANT");  // off by default: experimental
-        return e && std::atoi(e) != 0;
-    }();
+    static const bool invariant = env_int("NX_INVARIANT") != 0;  // off by default: experimental
     if (invariant && s->stage == ShaderStage::Vertex && make_position_invariant(code, next)) code.swap(next);
-    static const bool no_contraction = [] {
-        const char* e = std::getenv("NX_NO_CONTRACTION");
-        return e && std::atoi(e) != 0;
-    }();
+    static const bool no_contraction = env_int("NX_NO_CONTRACTION") != 0;
     if (no_contraction && s->stage == ShaderStage::Vertex && add_no_contraction(code, next)) code.swap(next);
-    static const bool fc = [] {
-        const char* e = std::getenv("NX_FLOAT_CONTROLS");
-        return e && std::atoi(e) != 0;
-    }();
+    static const bool fc = env_int("NX_FLOAT_CONTROLS") != 0;
     if (fc && s->stage != ShaderStage::Compute && preserve_inf_nan(code, next)) code.swap(next);
     return code;
 }

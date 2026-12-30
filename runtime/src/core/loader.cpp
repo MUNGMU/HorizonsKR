@@ -22,6 +22,7 @@
 #include "core/kernel.h"
 #include "platform/platform.h"
 #include "platform/sincosf.h"
+#include "util/env.h"
 
 namespace nx {
 
@@ -230,10 +231,7 @@ constexpr LibcFn kLibc[] = {{"memcpy", hle_memmove}, {"memmove", hle_memmove}, {
 };
 
 bool libc_on() {
-    static const bool on = [] {
-        const char* e = std::getenv("NX_HLE_LIBC");
-        return !(e && e[0] == '0');
-    }();
+    static const bool on = env_on("NX_HLE_LIBC", true);
     return on;
 }
 
@@ -658,10 +656,7 @@ void load_modules(const ModuleInfo* const* mods, size_t count, const std::string
 #endif
         if (g_fast_count < 4) g_fast[g_fast_count++] = fast_module(mi);
         {  // the call cache covers every module while they all fit 2^34 bytes (keys are 32-bit words)
-            static const bool cache = [] {
-                const char* e = std::getenv("NX_CALL_CACHE");
-                return !(e && e[0] == '0') && !g_counts_file;
-            }();
+            static const bool cache = env_on("NX_CALL_CACHE", true) && !g_counts_file;
             uint64_t lo = ~0ull, hi = 0;
             for (size_t k = 0; k < g_fast_count; k++)
                 lo = std::min(lo, g_fast[k].base), hi = std::max(hi, g_fast[k].base + g_fast[k].text_size);

@@ -12,6 +12,7 @@
 
 #include "nvn/replay/nvn_draw_state.h"
 #include "platform/platform.h"
+#include "util/env.h"
 
 namespace nx::nvn::replay {
 
@@ -188,7 +189,7 @@ bool snap_follow(const Targets& t, const ShaderInfo* vs, const ShaderInfo* fs, c
     static uint64_t target = 0;
     static int left = 0;
     if (env.empty() || !t.color_count) return false;
-    static const int count = std::getenv("NX_SNAP_FOLLOW_COUNT") ? std::atoi(std::getenv("NX_SNAP_FOLLOW_COUNT")) : 48;
+    static const int count = env_int("NX_SNAP_FOLLOW_COUNT", 48);
     static const bool by_frame = env.find("@f") != std::string::npos;  // <hash>@f<presented frame>
     static const uint64_t frame_from = by_frame ? std::strtoull(env.c_str() + env.find("@f") + 2, nullptr, 10) : 0;
     bool started = by_frame ? g_frame >= frame_from : (*g_stats).done >= from;
@@ -419,9 +420,9 @@ void trace_draw(const Targets& t, uint32_t mode, bool indexed, const Cmd& c, con
     static uint64_t traced = 0;
     // NX_TRACE_FS_HASH=<hash>[,<hash>...]: only draws with those fragment shaders.
     static const char* fs_env = std::getenv("NX_TRACE_FS_HASH");
-    static const uint64_t trace_count = std::getenv("NX_TRACE_COUNT") ? std::strtoull(std::getenv("NX_TRACE_COUNT"), nullptr, 10) : 80;
+    static const uint64_t trace_count = env_u64("NX_TRACE_COUNT", 80);
     // NX_TRACE_FRAME=<present>: only draws replayed once that many frames were presented.
-    static const uint64_t trace_frame = std::getenv("NX_TRACE_FRAME") ? std::strtoull(std::getenv("NX_TRACE_FRAME"), nullptr, 10) : 0;
+    static const uint64_t trace_frame = env_u64("NX_TRACE_FRAME");
     LiveDebug& live = live_debug();
     if ((trace_env && (*g_stats).done >= trace_from && traced < trace_count && (!trace_target || t.colors[0] == trace_target) &&
          g_frame.load(std::memory_order_relaxed) >= trace_frame &&

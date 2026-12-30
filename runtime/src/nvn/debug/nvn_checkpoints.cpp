@@ -19,6 +19,7 @@
 
 #include "nvn/shaders/nvn_shaders.h"
 #include "nvn/vk/nvn_vk.h"
+#include "util/env.h"
 
 namespace nx::nvn {
 
@@ -84,10 +85,7 @@ bool init() {
 }  // namespace
 
 bool gpu_checkpoints_on() {
-    static const bool on = [] {
-        const char* e = std::getenv("NX_GPU_CHECKPOINTS");
-        return e && std::atoi(e) != 0;
-    }();
+    static const bool on = env_int("NX_GPU_CHECKPOINTS") != 0;
     return on;
 }
 
