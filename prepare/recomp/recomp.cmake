@@ -74,6 +74,6 @@ endforeach()
 if(NX_TESTS)
     add_executable(recomp_test "${NX_RECOMP_DIR}/recomp_test.cpp")
     target_link_libraries(recomp_test PRIVATE nx_recomp)
-    add_test(NAME recomp_test COMMAND recomp_test "${NX_RECOMP_ROOT}/tests/jump_tables.txt"
-             "${NX_RECOMP_ROOT}/tests/fps_rules.txt")
+    add_test(NAME recomp_test COMMAND recomp_test "${NX_RECOMP_ROOT}/tests/recomp/jump_tables.txt"
+             "${NX_RECOMP_ROOT}/tests/recomp/fps_rules.txt")
 endif()
