@@ -722,7 +722,7 @@ elseif(APPLE)
     endif()
     target_compile_options(acnh PRIVATE -fvisibility=hidden)
     # The executable loads near 0x1_0000_0000, below the guest ranges (0x40_0000_0000 and up). The game runs on its
-    # own thread with a 64 MiB stack (platform_mac.cpp), so the main thread's stack size does not matter.
+    # own thread with a 64 MiB stack (platform_sdl.cpp), so the main thread's stack size does not matter.
 elseif(UNIX)
     # Linux: SDL3 (window, input, audio) and the system Vulkan loader, as on macOS. SDL3 from the distribution or a
     # local build (-DCMAKE_PREFIX_PATH=<its install prefix>).
@@ -755,7 +755,7 @@ elseif(UNIX)
         nx_add_soft_fma(acnh)
     endif()
     # The executable (PIE) loads near 0x55_5555_0000_0000, far above the guest ranges (0x40_0000_0000 and up). The
-    # game runs on its own thread with a 64 MiB stack (platform_linux.cpp).
+    # game runs on its own thread with a 64 MiB stack (platform_sdl.cpp).
 else()
     # Windows: SDL3 (window, input, audio, pickers: platform_sdl.cpp) from SDL's VC development package
     # (-DCMAKE_PREFIX_PATH=<SDL3-x.y.z>, tools/setup_acnh.py fetches it), the OS part in platform_win.cpp, and the
