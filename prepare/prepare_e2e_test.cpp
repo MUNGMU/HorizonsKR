@@ -196,6 +196,16 @@ static std::string said_text(const fs::path& p) {
 }
 
 #ifdef __linux__
+// A file of /proc/<pid>, "" when the process has ended: it can between the open and the read (ESRCH, which libstdc++
+// throws).
+static std::string proc_text(const fs::path& p) {
+    try {
+        return text(p);
+    } catch (const std::ios_base::failure&) {
+        return {};
+    }
+}
+
 // The processes whose command line holds `needle` (/proc/<pid>/cmdline); in *clang, how many of them run clang (zig's
 // `zig clang`, or its compiler alone: `zig -cc1`).
 static size_t procs_with(const std::string& needle, size_t* clang = nullptr) {
@@ -204,12 +214,7 @@ static size_t procs_with(const std::string& needle, size_t* clang = nullptr) {
     for (const auto& e : fs::directory_iterator("/proc", ec)) {
         const std::string pid = e.path().filename().string();
         if (pid.empty() || pid.find_first_not_of("0123456789") != std::string::npos) continue;
-        std::string cmd;  // empty once it has ended (a zombie)
-        try {
-            cmd = text(e.path() / "cmdline");
-        } catch (const std::ios_base::failure&) {
-            continue;  // it ended between the open and the read (ESRCH, which libstdc++ throws): not running
-        }
+        const std::string cmd = proc_text(e.path() / "cmdline");  // empty once it has ended (a zombie)
         if (cmd.find(needle) == std::string::npos) continue;
         n++;
         const auto runs = [&](const std::string& a) { return cmd.find(a) != std::string::npos; };
@@ -890,8 +895,7 @@ static int base(const fs::path& src, const fs::path& work, const fs::path& cli, 
             for (fs::directory_iterator it("/proc", ec), end; !ec && it != end; it.increment(ec)) {
                 const std::string pid = it->path().filename().string();
                 if (pid.find_first_not_of("0123456789") != std::string::npos) continue;
-                std::ifstream f(it->path() / "cmdline", std::ios::binary);
-                const std::string cmd((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
+                const std::string cmd = proc_text(it->path() / "cmdline");
                 if (cmd.find(s(tool)) != std::string::npos && cmd.find("rl killed") != std::string::npos &&
                     cmd.find("acnh_prepare") == std::string::npos && cmd.find("--spirv") != std::string::npos)
                     n++;
@@ -933,12 +937,11 @@ static int base(const fs::path& src, const fs::path& work, const fs::path& cli, 
             for (fs::directory_iterator it("/proc", ec), end; !ec && it != end; it.increment(ec)) {
                 const std::string n = it->path().filename().string();
                 if (n.find_first_not_of("0123456789") != std::string::npos) continue;
-                std::string stat = text(it->path() / "stat");
+                const std::string stat = proc_text(it->path() / "stat");
                 const size_t p = stat.rfind(") ");
                 int parent = 0;
                 if (p == std::string::npos || std::sscanf(stat.c_str() + p + 4, "%d", &parent) != 1 || parent != pid) continue;
-                std::ifstream f(it->path() / "cmdline", std::ios::binary);
-                const std::string cmd((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
+                const std::string cmd = proc_text(it->path() / "cmdline");
                 if (cmd.rfind(a_cli, 0) == 0) helper = std::atoi(n.c_str());
             }
             std::this_thread::sleep_for(std::chrono::milliseconds(10));
