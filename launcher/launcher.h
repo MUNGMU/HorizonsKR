@@ -7,7 +7,8 @@
 // no keys and reads no game container (NSP, XCI, NCA).
 //
 //   main.cpp         SDL3 window, Dear ImGui (SDL_Renderer backend), fonts and the frame loop
-//   pages.cpp        the pages: welcome, prepare, preparing, files, install, build, done, home, settings
+//   pages.cpp        the frame around the pages: header, footer, questions, dialogs, the open page
+//   home_page.cpp, settings_pages.cpp, online_page.cpp, credits_page.cpp   those pages
 //   library.cpp      the pages of what the game folder holds: mods, saves, add-ons
 //   rows.cpp         the rows, buttons and small marks the pages are made of
 //   files.cpp        paths, launcher.ini, checks of the chosen files and of build folders, prerequisites

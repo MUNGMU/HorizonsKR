@@ -29,7 +29,7 @@ if(NOT EXISTS "${NX_LAUNCHER_IMGUI}/backends/imgui_impl_sdlrenderer3.cpp")
 endif()
 
 set(NX_LAUNCHER_SOURCES
-    launcher/main.cpp launcher/pages.cpp launcher/library.cpp launcher/first_run.cpp launcher/prepare_page.cpp launcher/prep_picks.cpp launcher/rows.cpp launcher/files.cpp launcher/ini.cpp launcher/phone.cpp
+    launcher/main.cpp launcher/pages.cpp launcher/home_page.cpp launcher/settings_pages.cpp launcher/online_page.cpp launcher/credits_page.cpp launcher/library.cpp launcher/first_run.cpp launcher/prepare_page.cpp launcher/prep_picks.cpp launcher/rows.cpp launcher/files.cpp launcher/ini.cpp launcher/phone.cpp
     launcher/cpu_check.cpp launcher/prepare_job.cpp
     runtime/src/net/ldn_lan.cpp
     runtime/src/net/ldn_room_join.cpp  # the Online page's test of the Eden room settings
