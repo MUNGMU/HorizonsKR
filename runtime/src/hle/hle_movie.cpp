@@ -523,6 +523,24 @@ void SendInputBufferForDecode(CPU& c) {
     c.x[0] = kOk;
 }
 
+// AcquireOutputBufferIndex's answer for the decoded frame at the front, the one that ends the stream
+void end_of_stream(CPU& c, Decoder& d) {
+    Frame f = std::move(d.decoded.front());
+    d.decoded.pop_front();
+    int idx = d.free_outputs.front();
+    d.free_outputs.pop_front();
+    f.index = idx;
+    f.acquired = true;
+    d.eos_sent = true;
+    d.acquired++;
+    st<int32_t>(c.x[1], idx);
+    st<int64_t>(c.x[2], f.pts);
+    st<uint32_t>(c.x[3], kFlagEos);
+    st<int32_t>(c.x[4], 0);
+    d.active_outputs[idx] = std::move(f);
+    c.x[0] = kOk;
+}
+
 // Status (int* index, int64_t* presentation time, uint32_t* flags, int* remaining)
 void AcquireOutputBufferIndex(CPU& c) {
     Decoder* d = of(c.x[0]);
@@ -540,20 +558,7 @@ void AcquireOutputBufferIndex(CPU& c) {
             if (d->decoded.front().flags & kFlagEos) {
                 // Deliver audio EOS only once all previously acquired audio buffers have been released.
                 if (int(d->free_outputs.size()) < d->max_outputs()) return void(c.x[0] = kNoOutputBuffer);
-                Frame f = std::move(d->decoded.front());
-                d->decoded.pop_front();
-                int idx = d->free_outputs.front();
-                d->free_outputs.pop_front();
-                f.index = idx;
-                f.acquired = true;
-                d->eos_sent = true;
-                d->acquired++;
-                st<int32_t>(c.x[1], idx);
-                st<int64_t>(c.x[2], f.pts);
-                st<uint32_t>(c.x[3], kFlagEos);
-                st<int32_t>(c.x[4], 0);
-                d->active_outputs[idx] = std::move(f);
-                return void(c.x[0] = kOk);
+                return end_of_stream(c, *d);
             }
             Frame f = std::move(d->decoded.front());
             d->decoded.pop_front();
@@ -577,20 +582,7 @@ void AcquireOutputBufferIndex(CPU& c) {
             if (!d->decoded.empty() && (d->decoded.front().flags & kFlagEos) && d->play_start_ns != 0) {
                 int64_t elapsed_us = d->first_pts + int64_t((plat_now_ns() - d->play_start_ns) / 1000);
                 if (elapsed_us >= d->current_frame.pts + 16'000) {
-                    Frame f = std::move(d->decoded.front());
-                    d->decoded.pop_front();
-                    int idx = d->free_outputs.front();
-                    d->free_outputs.pop_front();
-                    f.index = idx;
-                    f.acquired = true;
-                    d->eos_sent = true;
-                    d->acquired++;
-                    st<int32_t>(c.x[1], idx);
-                    st<int64_t>(c.x[2], f.pts);
-                    st<uint32_t>(c.x[3], kFlagEos);
-                    st<int32_t>(c.x[4], 0);
-                    d->active_outputs[idx] = std::move(f);
-                    return void(c.x[0] = kOk);
+                    return end_of_stream(c, *d);
                 }
             }
             int idx = d->free_outputs.front();
