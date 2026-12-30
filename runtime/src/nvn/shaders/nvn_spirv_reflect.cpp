@@ -1,6 +1,7 @@
 // SPIR-V reflection of the offline-translated shaders, and the translator harness's resource records
 // (nvn_shaders.h). The naming rules it reads are described at the top of nvn_shaders.cpp.
 #include "nvn/shaders/nvn_shaders.h"
+#include "nvn/shaders/spirv_edit.h"
 
 #include <algorithm>
 #include <cstdio>
@@ -9,24 +10,13 @@
 #include <unordered_map>
 
 namespace nx::nvn {
+
+using namespace spv;
+
 // ---- SPIR-V reflection ----------------------------------------------------------------------------------------------
 
 namespace {
 
-// The handful of SPIR-V opcodes, decorations and storage classes reflection needs (SPIR-V 1.x unified spec).
-enum : uint32_t {
-    OpName = 5, OpEntryPoint = 15, OpExecutionMode = 16, OpTypeBool = 20, OpTypeInt = 21, OpTypeFloat = 22,
-    OpTypeVector = 23, OpTypeMatrix = 24, OpTypeImage = 25, OpTypeSampler = 26, OpTypeSampledImage = 27,
-    OpTypeArray = 28, OpTypeRuntimeArray = 29, OpTypeStruct = 30, OpTypePointer = 32, OpConstant = 43,
-    OpVariable = 59, OpDecorate = 71, OpMemberDecorate = 72,
-};
-enum : uint32_t {
-    DecBlock = 2, DecBufferBlock = 3, DecBuiltIn = 11, DecLocation = 30, DecComponent = 31, DecBinding = 33,
-    DecDescriptorSet = 34,
-};
-enum : uint32_t {
-    ScUniformConstant = 0, ScInput = 1, ScUniform = 2, ScOutput = 3, ScStorageBuffer = 12,
-};
 constexpr uint32_t kExecutionModeLocalSize = 17;
 constexpr uint32_t kDimBuffer = 5;
 
@@ -40,28 +30,6 @@ struct Type {
     uint32_t op = 0;
     std::vector<uint32_t> w;  // operands after the result id
 };
-
-std::string spirv_string(const uint32_t* w, size_t n, size_t* used) {
-    std::string s;
-    size_t i = 0;
-    for (; i < n; i++) {
-        bool end = false;
-        for (int b = 0; b < 4; b++) {
-            char ch = char((w[i] >> (8 * b)) & 0xff);
-            if (!ch) {
-                end = true;
-                break;
-            }
-            s.push_back(ch);
-        }
-        if (end) {
-            i++;
-            break;
-        }
-    }
-    if (used) *used = i;
-    return s;
-}
 
 bool parse_uint(std::string_view s, int base, int& out) {
     if (s.empty()) return false;
@@ -199,18 +167,18 @@ bool reflect_spirv(const uint32_t* words, size_t count, ShaderReflection& out, s
     uint32_t entry_id = 0;
     bool have_entry = false;
 
-    for (size_t i = 5; i < count;) {
-        uint32_t wc = words[i] >> 16, op = words[i] & 0xffff;
-        if (wc == 0 || i + wc > count) return fail("truncated instruction");
-        const uint32_t* w = words + i + 1;  // operands
-        size_t n = wc - 1;
-        switch (op) {
+    std::vector<Inst> insts;
+    if (!split({words, count}, insts)) return fail("truncated instruction");
+    for (const Inst& inst : insts) {
+        const uint32_t* w = words + inst.at + 1;  // operands
+        const size_t n = inst.len - 1;
+        switch (inst.op) {
         case OpEntryPoint:
             if (!have_entry && n >= 3) {
                 have_entry = true;
                 uint32_t model = w[0];
                 entry_id = w[1];
-                out.entry = spirv_string(w + 2, n - 2, nullptr);
+                out.entry = string_of(w + 2, n - 2);
                 out.stage = model == 0 ? ShaderStage::Vertex : model == 4 ? ShaderStage::Fragment
                             : model == 5 ? ShaderStage::Compute : ShaderStage::Unknown;
             }
@@ -220,30 +188,30 @@ bool reflect_spirv(const uint32_t* words, size_t count, ShaderReflection& out, s
                 out.local_size[0] = w[2], out.local_size[1] = w[3], out.local_size[2] = w[4];
             break;
         case OpName:
-            if (n >= 2) names[w[0]] = spirv_string(w + 1, n - 1, nullptr);
+            if (n >= 2) names[w[0]] = string_of(w + 1, n - 1);
             break;
         case OpDecorate:
             if (n >= 2) {
                 Decorations& d = dec[w[0]];
                 uint32_t lit = n >= 3 ? w[2] : 0;
                 switch (w[1]) {
-                case DecDescriptorSet: d.set = int(lit); break;
-                case DecBinding: d.binding = int(lit); break;
-                case DecLocation: d.location = int(lit); break;
-                case DecComponent: d.component = int(lit); break;
-                case DecBuiltIn: d.builtin = int(lit); break;
-                case DecBlock: d.block = true; break;
-                case DecBufferBlock: d.buffer_block = true; break;
+                case DecorationDescriptorSet: d.set = int(lit); break;
+                case DecorationBinding: d.binding = int(lit); break;
+                case DecorationLocation: d.location = int(lit); break;
+                case DecorationComponent: d.component = int(lit); break;
+                case DecorationBuiltIn: d.builtin = int(lit); break;
+                case DecorationBlock: d.block = true; break;
+                case DecorationBufferBlock: d.buffer_block = true; break;
                 }
             }
             break;
         case OpMemberDecorate:
-            if (n >= 4 && w[2] == DecBuiltIn) dec[w[0]].member_builtins.push_back(w[3]);
+            if (n >= 4 && w[2] == DecorationBuiltIn) dec[w[0]].member_builtins.push_back(w[3]);
             break;
         case OpTypeBool: case OpTypeInt: case OpTypeFloat: case OpTypeVector: case OpTypeMatrix: case OpTypeImage:
         case OpTypeSampler: case OpTypeSampledImage: case OpTypeArray: case OpTypeRuntimeArray: case OpTypeStruct:
         case OpTypePointer:
-            if (n >= 1) types[w[0]] = Type{op, std::vector<uint32_t>(w + 1, w + n)};
+            if (n >= 1) types[w[0]] = Type{inst.op, std::vector<uint32_t>(w + 1, w + n)};
             break;
         case OpConstant:
             if (n >= 3) constants[w[1]] = w[2];  // low word is enough for array lengths
@@ -252,7 +220,6 @@ bool reflect_spirv(const uint32_t* words, size_t count, ShaderReflection& out, s
             if (n >= 3) vars.push_back({w[1], w[0], w[2]});
             break;
         }
-        i += wc;
     }
     if (!have_entry) return fail("no OpEntryPoint");
 
@@ -296,8 +263,8 @@ bool reflect_spirv(const uint32_t* words, size_t count, ShaderReflection& out, s
         const Decorations* d = nullptr;
         if (auto it = dec.find(v.id); it != dec.end()) d = &it->second;
 
-        if (v.storage == ScInput || v.storage == ScOutput) {
-            auto& list = v.storage == ScInput ? out.builtins_in : out.builtins_out;
+        if (v.storage == StorageInput || v.storage == StorageOutput) {
+            auto& list = v.storage == StorageInput ? out.builtins_in : out.builtins_out;
             builtins_of(v.id, pointee, list);
             if (!d || d->location < 0 || d->builtin >= 0) continue;
             ShaderIo io;
@@ -309,10 +276,10 @@ bool reflect_spirv(const uint32_t* words, size_t count, ShaderReflection& out, s
                 elem = t->w[0];
             }
             io.type = scalar(elem, io.components);
-            (v.storage == ScInput ? out.inputs : out.outputs).push_back(io);
+            (v.storage == StorageInput ? out.inputs : out.outputs).push_back(io);
             continue;
         }
-        if (v.storage != ScUniformConstant && v.storage != ScUniform && v.storage != ScStorageBuffer) continue;
+        if (v.storage != StorageUniformConstant && v.storage != StorageUniform && v.storage != StorageStorageBuffer) continue;
         if (!d || d->set < 0 || d->binding < 0) continue;
 
         DescriptorBinding b;
@@ -342,7 +309,7 @@ bool reflect_spirv(const uint32_t* words, size_t count, ShaderReflection& out, s
         if (t->op == OpTypeStruct) {
             const Decorations* sd = nullptr;
             if (auto it = dec.find(inner); it != dec.end()) sd = &it->second;
-            bool storage = v.storage == ScStorageBuffer || (sd && sd->buffer_block);
+            bool storage = v.storage == StorageStorageBuffer || (sd && sd->buffer_block);
             b.type = storage ? DescriptorType::StorageBuffer : DescriptorType::UniformBuffer;
         } else if (t->op == OpTypeSampledImage) {
             b.image = image_shape(t->w.empty() ? nullptr : type(t->w[0]));

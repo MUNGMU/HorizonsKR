@@ -7,32 +7,15 @@
 // are struct { vec4 data[4096]; }, read through access chains base, 0, index) indexes data[index + gl_InstanceIndex *
 // steps[j]] (in vec4s). Refused (false) when the module already reads gl_InstanceIndex (its value would change) or uses
 // a block other than through such chains.
-#include <cstring>
 #include <map>
 #include <set>
 
+#include "nvn/shaders/spirv_edit.h"
 #include "nvn/vk/nvn_pipeline.h"
 
 namespace nx::nvn {
 
-namespace {
-
-enum : uint32_t {
-    OpEntryPoint = 15, OpTypeInt = 21, OpTypePointer = 32, OpConstant = 43, OpFunction = 54, OpVariable = 59,
-    OpLoad = 61, OpStore = 62, OpAccessChain = 65, OpInBoundsAccessChain = 66, OpDecorate = 71, OpIAdd = 128,
-    OpIMul = 132, OpBitcast = 124, OpLabel = 248, DecorationBuiltIn = 11, DecorationBinding = 33,
-    DecorationDescriptorSet = 34, BuiltInInstanceIndex = 43, StorageInput = 1, StorageUniform = 2,
-};
-
-bool header_op(uint32_t op) {  // capabilities .. annotations: before the types
-    switch (op) {
-        case 17: case 10: case 11: case 14: case 15: case 16: case 330: case 3: case 4: case 5: case 6: case 7: case 8:
-        case 71: case 72: case 73: case 74: case 75: return true;
-        default: return false;
-    }
-}
-
-}  // namespace
+using namespace spv;
 
 bool patch_instance_block(const std::vector<uint32_t>& in, uint32_t binding, uint32_t step_vec4, std::vector<uint32_t>& out) {
     return patch_instance_blocks(in, &binding, &step_vec4, 1, out);
@@ -40,20 +23,11 @@ bool patch_instance_block(const std::vector<uint32_t>& in, uint32_t binding, uin
 
 bool patch_instance_blocks(const std::vector<uint32_t>& in, const uint32_t* bindings, const uint32_t* steps, uint32_t nb,
                            std::vector<uint32_t>& out) {
-    if (in.size() < 5 || !nb) return false;
+    if (!nb) return false;
     for (uint32_t j = 0; j < nb; j++)
         if (!steps[j]) return false;
-    struct Inst {
-        size_t at;
-        uint32_t op, len;
-    };
     std::vector<Inst> insts;
-    for (size_t i = 5; i < in.size();) {
-        uint32_t len = in[i] >> 16;
-        if (!len || i + len > in.size()) return false;
-        insts.push_back({i, in[i] & 0xffff, len});
-        i += len;
-    }
+    if (!split(in, insts)) return false;
     uint32_t bound = in[3], i32 = 0;
     std::map<uint32_t, uint32_t> binding_of, set_of, type_of;  // id -> Binding, DescriptorSet; value -> its type
     std::set<uint32_t> ints;                                      // 32-bit integer types
@@ -62,7 +36,7 @@ bool patch_instance_blocks(const std::vector<uint32_t>& in, const uint32_t* bind
     size_t first_function = in.size(), first_type = in.size();
     for (const Inst& n : insts) {
         const uint32_t* w = &in[n.at];
-        if (first_type == in.size() && !header_op(n.op)) first_type = n.at;
+        if (first_type == in.size() && !before_types(n.op)) first_type = n.at;
         if (n.op == OpDecorate && n.len >= 4 && w[2] == DecorationBuiltIn && w[3] == BuiltInInstanceIndex) {
             static int logged = 0;
             if (logged++ < 3) log("instance patch: the module reads gl_InstanceIndex");
@@ -76,9 +50,7 @@ bool patch_instance_blocks(const std::vector<uint32_t>& in, const uint32_t* bind
         } else if (n.op == OpVariable && n.len >= 4 && w[3] == StorageUniform) uniform_vars.insert(w[2]);
         else if (n.op == OpConstant && n.len >= 4) type_of[w[2]] = w[1];
         else if (n.op == OpFunction && first_function == in.size()) first_function = n.at;
-        if (n.at > first_function && n.len >= 3 && n.op != OpStore && n.op != OpDecorate && n.op != OpLabel &&
-            n.op != OpFunction && (n.op < 246 || n.op > 256))
-            type_of.emplace(w[2], w[1]);
+        if (n.at > first_function && has_result(n)) type_of.emplace(w[2], w[1]);
     }
     for (uint32_t j = 0; j < nb; j++) {
         bool found = false;
@@ -92,14 +64,14 @@ bool patch_instance_blocks(const std::vector<uint32_t>& in, const uint32_t* bind
     }
 
     std::vector<uint32_t> types;  // new declarations, just before the first function
-    if (!i32) i32 = bound++, types.insert(types.end(), {(4u << 16) | OpTypeInt, i32, 32, 1});
+    if (!i32) i32 = bound++, emit(types, OpTypeInt, {i32, 32, 1});
     const uint32_t ptr = bound++, var = bound++;
-    types.insert(types.end(), {(4u << 16) | OpTypePointer, ptr, StorageInput, i32});
-    types.insert(types.end(), {(4u << 16) | OpVariable, ptr, var, StorageInput});
+    emit(types, OpTypePointer, {ptr, StorageInput, i32});
+    emit(types, OpVariable, {ptr, var, StorageInput});
     std::map<std::pair<uint32_t, uint32_t>, uint32_t> step_of;  // (index type, step) -> its constant
     auto step = [&](uint32_t type, uint32_t value) {
         uint32_t& id = step_of[{type, value}];
-        if (!id) id = bound++, types.insert(types.end(), {(4u << 16) | OpConstant, type, id, value});
+        if (!id) id = bound++, emit(types, OpConstant, {type, id, value});
         return id;
     };
     std::vector<uint32_t> body;
@@ -126,10 +98,10 @@ bool patch_instance_blocks(const std::vector<uint32_t>& in, const uint32_t* bind
             const uint32_t type = t->second, k = step(type, vars[w[3]]);
             const uint32_t loaded = bound++, scaled = bound++, sum = bound++;
             uint32_t inst = loaded;
-            body.insert(body.end(), {(4u << 16) | OpLoad, i32, loaded, var});
-            if (type != i32) inst = bound++, body.insert(body.end(), {(4u << 16) | OpBitcast, type, inst, loaded});
-            body.insert(body.end(), {(5u << 16) | OpIMul, type, scaled, inst, k});
-            body.insert(body.end(), {(5u << 16) | OpIAdd, type, sum, w[5], scaled});
+            emit(body, OpLoad, {i32, loaded, var});
+            if (type != i32) inst = bound++, emit(body, OpBitcast, {type, inst, loaded});
+            emit(body, OpIMul, {type, scaled, inst, k});
+            emit(body, OpIAdd, {type, sum, w[5], scaled});
             body.insert(body.end(), w, w + n.len);
             body[body.size() - n.len + 5] = sum;
             patched++;
@@ -149,9 +121,9 @@ bool patch_instance_blocks(const std::vector<uint32_t>& in, const uint32_t* bind
         if (n.at >= first_type) break;
         const uint32_t* w = &in[n.at];
         if (n.op == OpEntryPoint && !entry_done) {
-            out.push_back(((n.len + 1) << 16) | OpEntryPoint);
-            out.insert(out.end(), w + 1, w + n.len);
-            out.push_back(var);
+            Words entry(w + 1, w + n.len);
+            entry.push_back(var);
+            emit(out, OpEntryPoint, {}, entry);
             entry_done = true;
             continue;
         }
@@ -161,10 +133,10 @@ bool patch_instance_blocks(const std::vector<uint32_t>& in, const uint32_t* bind
         log("instance patch: no entry point");
         return false;
     }
-    out.insert(out.end(), {(4u << 16) | OpDecorate, var, DecorationBuiltIn, BuiltInInstanceIndex});
+    emit(out, OpDecorate, {var, DecorationBuiltIn, BuiltInInstanceIndex});
     out.insert(out.end(), in.begin() + first_type, in.begin() + first_function);
-    out.insert(out.end(), types.begin(), types.end());
-    out.insert(out.end(), body.begin(), body.end());
+    append(out, types);
+    append(out, body);
     out[3] = bound;
     return true;
 }

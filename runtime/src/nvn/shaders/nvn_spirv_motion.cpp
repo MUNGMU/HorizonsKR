@@ -14,53 +14,33 @@
 // descriptor sets are untouched (MotionPush, nvn_temporal.cpp). Every pipeline has the patch while temporal AA is on
 // (PipelineKey::motion; any draw that moves may use it): what a draw does not use is branched over. The modules get
 // the PhysicalStorageBuffer64 addressing model, Int64 and Int64Atomics (the fragment's packed depth and motion).
-#include <cstring>
+#include <bit>
+#include <cstdint>
 #include <map>
 #include <set>
-#include <string>
 #include <vector>
 
-#include <cstdint>
+#include "nvn/shaders/spirv_edit.h"
 
 namespace nx::nvn {
+
+using namespace spv;
 
 namespace {
 
 enum : uint32_t {
-    OpExtension = 10, OpExtInstImport = 11, OpExtInst = 12, OpMemoryModel = 14, OpEntryPoint = 15, OpCapability = 17,
-    OpTypeBool = 20, OpTypeInt = 21, OpTypeFloat = 22, OpTypeVector = 23, OpTypeRuntimeArray = 29, OpTypeStruct = 30,
-    OpTypeVoid = 19, OpTypeFunction = 33, OpConstant = 43, OpFunction = 54, OpFunctionEnd = 56, OpFunctionCall = 57,
-    OpLabel = 248, OpPhi = 245, OpSelectionMerge = 247, OpBranch = 249, OpBranchConditional = 250, OpTypePointer = 32, OpVariable = 59, OpLoad = 61,
-    OpStore = 62, OpAccessChain = 65, OpDecorate = 71, OpMemberDecorate = 72, OpCompositeConstruct = 80,
-    OpCompositeExtract = 81, OpConvertFToU = 109, OpUConvert = 113, OpBitcast = 124, OpIAdd = 128, OpFSub = 131,
-    OpISub = 130, OpIMul = 132, OpFMul = 133, OpFDiv = 136, OpLogicalAnd = 167, OpSelect = 169, OpINotEqual = 171,
-    OpULessThan = 176, OpFOrdGreaterThan = 186, OpShiftLeftLogical = 196, OpBitwiseOr = 197, OpBitwiseAnd = 199,
-    OpNot = 200,
-    OpAtomicUMin = 237, OpReturn = 253,
-    DecorationBlock = 2, DecorationArrayStride = 6, DecorationBuiltIn = 11, DecorationLocation = 30,
-    DecorationOffset = 35,
-    BuiltInPosition = 0, BuiltInFragCoord = 15, BuiltInVertexIndex = 42, BuiltInInstanceIndex = 43,
-    StorageInput = 1, StorageOutput = 3, StoragePushConstant = 9, StoragePhysicalStorageBuffer = 5349,
     CapabilityInt64 = 11, CapabilityInt64Atomics = 12, CapabilityPhysicalStorageBufferAddresses = 5347,
-    AddressingPhysicalStorageBuffer64 = 5348, MemoryAccessAligned = 2, GlslPackHalf2x16 = 58, GlslFMax = 40,
-    GlslFClamp = 43,
-    ModelVertex = 0, ModelFragment = 4,
+    AddressingPhysicalStorageBuffer64 = 5348, MemoryAccessAligned = 2,
 };
 constexpr uint32_t kCurLocation = 30, kPrevLocation = 31;
-
-uint32_t word_op(uint32_t len, uint32_t op) { return len << 16 | op; }
 
 // A module being patched: its instructions, the types and constants it has (reused: a second OpTypeInt 32 0 is
 // invalid), and what the patch adds to each section.
 struct Module {
     const std::vector<uint32_t>& in;
-    struct Inst {
-        size_t at;
-        uint32_t op, len;
-    };
     std::vector<Inst> insts;
     uint32_t bound = 0, model = 0, entry = 0, glsl = 0;
-    size_t entry_at = 0, memory_model_at = 0, first_function = 0, annotations_end = 0, last_capability = 0;
+    size_t entry_at = 0, memory_model_at = 0, first_function = 0, annotations_end = 0;
     std::set<uint32_t> capabilities;
     std::map<std::vector<uint32_t>, uint32_t> types;   // {op, operands...} -> id
     std::map<std::vector<uint32_t>, uint32_t> consts;  // {type, value words...} -> id
@@ -68,35 +48,28 @@ struct Module {
     explicit Module(const std::vector<uint32_t>& code) : in(code) {}
 
     bool parse() {
-        if (in.size() < 5) return false;
+        if (!split(in, insts)) return false;
         bound = in[3];
         first_function = in.size();
-        for (size_t i = 5; i < in.size();) {
-            uint32_t len = in[i] >> 16, op = in[i] & 0xffff;
-            if (!len || i + len > in.size()) return false;
-            insts.push_back({i, op, len});
+        for (size_t k = 0; k < insts.size(); k++) {
+            const auto [i, op, len] = insts[k];
             const uint32_t* w = &in[i];
-            if (op == OpCapability) capabilities.insert(w[1]), last_capability = insts.size();
-            else if (op == OpExtInstImport && std::string(reinterpret_cast<const char*>(w + 2)) == "GLSL.std.450") glsl = w[1];
+            if (op == OpCapability) capabilities.insert(w[1]);
+            else if (op == OpExtInstImport && len >= 3 && string_of(w + 2, len - 2) == "GLSL.std.450") glsl = w[1];
             else if (op == OpMemoryModel) memory_model_at = i;
             else if (op == OpEntryPoint && !entry) model = w[1], entry = w[2], entry_at = i;
-            else if (op >= OpTypeBool - 1 && op <= 39 && op != OpTypeStruct && len >= 2) {  // OpTypeVoid .. OpTypePipe
-                std::vector<uint32_t> k{op};
-                for (uint32_t j = 2; j < len; j++) k.push_back(w[j]);
-                types.emplace(k, w[1]);
+            else if (op >= OpTypeVoid && op <= 39 && op != OpTypeStruct && len >= 2) {  // OpTypeVoid .. OpTypePipe
+                Words key{op};
+                key.insert(key.end(), w + 2, w + len);
+                types.emplace(key, w[1]);
             } else if (op == OpConstant && len >= 4) {
-                std::vector<uint32_t> k{w[1]};
-                for (uint32_t j = 3; j < len; j++) k.push_back(w[j]);
-                consts.emplace(k, w[2]);
+                Words key{w[1]};
+                key.insert(key.end(), w + 3, w + len);
+                consts.emplace(key, w[2]);
             } else if (op == OpFunction && first_function == in.size()) {
                 first_function = i;
             }
-            const bool header = op == OpCapability || op == OpExtension || op == OpExtInstImport || op == OpMemoryModel ||
-                                op == OpEntryPoint || op == 16 || (op >= 2 && op <= 8) || op == 330 || op == OpDecorate ||
-                                op == OpMemberDecorate || op == 73 || op == 74 || op == 332 || op == 5632 || op == 5633 ||
-                                op == 317;
-            if (header) annotations_end = insts.size();
-            i += len;
+            if (before_types(op)) annotations_end = k + 1;
         }
         return entry && memory_model_at && first_function < in.size();
     }
@@ -106,9 +79,7 @@ struct Module {
         k.insert(k.end(), operands.begin(), operands.end());
         if (auto it = types.find(k); it != types.end()) return it->second;
         uint32_t r = id();
-        globals.push_back(word_op(uint32_t(2 + operands.size()), op));
-        globals.push_back(r);
-        globals.insert(globals.end(), operands.begin(), operands.end());
+        emit(globals, op, {r}, operands);
         types.emplace(k, r);
         return r;
     }
@@ -117,26 +88,19 @@ struct Module {
         k.insert(k.end(), value.begin(), value.end());
         if (auto it = consts.find(k); it != consts.end()) return it->second;
         uint32_t r = id();
-        globals.insert(globals.end(), {word_op(uint32_t(3 + value.size()), OpConstant), t, r});
-        globals.insert(globals.end(), value.begin(), value.end());
+        emit(globals, OpConstant, {t, r}, value);
         consts.emplace(k, r);
         return r;
     }
     uint32_t variable(uint32_t ptr_type, uint32_t storage) {
         uint32_t r = id();
-        globals.insert(globals.end(), {word_op(4, OpVariable), ptr_type, r, storage});
+        emit(globals, OpVariable, {ptr_type, r, storage});
         return r;
     }
-    void decorate(std::vector<uint32_t> words) {
-        decorations.push_back(word_op(uint32_t(words.size() + 1), OpDecorate));
-        decorations.insert(decorations.end(), words.begin(), words.end());
-    }
-    void member_decorate(std::vector<uint32_t> words) {
-        decorations.push_back(word_op(uint32_t(words.size() + 1), OpMemberDecorate));
-        decorations.insert(decorations.end(), words.begin(), words.end());
-    }
+    void decorate(std::initializer_list<uint32_t> words) { emit(decorations, OpDecorate, words); }
+    void member_decorate(std::initializer_list<uint32_t> words) { emit(decorations, OpMemberDecorate, words); }
     void capability(uint32_t c) {
-        if (capabilities.insert(c).second) caps.insert(caps.end(), {word_op(2, OpCapability), c});
+        if (capabilities.insert(c).second) emit(caps, OpCapability, {c});
     }
     // A built-in Input variable the shader has (decorated BuiltIn b), or a new one of `ptr_type`.
     uint32_t builtin_input(uint32_t b, uint32_t ptr_type) {
@@ -151,46 +115,44 @@ struct Module {
     }
     // The patched module: `code` (its instructions; result ids from id()) in a function of its own, called before each
     // return of the entry point (the game's main returns from more than one place).
-    bool emit(const std::vector<uint32_t>& code, std::vector<uint32_t>& out) {
+    bool write(const Words& code, Words& out) {
         const uint32_t void_t = type(OpTypeVoid, {}), fn_t = type(OpTypeFunction, {void_t}), fn = id(), label = id();
         out.assign(in.begin(), in.begin() + 5);
-        static const char ext[] = "SPV_KHR_physical_storage_buffer";
-        std::vector<uint32_t> ext_words((sizeof ext + 3) / 4, 0);
-        std::memcpy(ext_words.data(), ext, sizeof ext);
         uint32_t function = 0;
         int returns = 0;
         bool ext_done = false;
         for (size_t k = 0; k < insts.size(); k++) {
             const Inst& n = insts[k];
             const uint32_t* w = &in[n.at];
-            if (n.at == first_function) out.insert(out.end(), globals.begin(), globals.end());
+            if (n.at == first_function) append(out, globals);
             if (!ext_done && n.op != OpCapability) {  // after the capabilities
-                out.insert(out.end(), caps.begin(), caps.end());
-                out.push_back(word_op(uint32_t(1 + ext_words.size()), OpExtension));
-                out.insert(out.end(), ext_words.begin(), ext_words.end());
+                append(out, caps);
+                emit(out, OpExtension, {}, string_words("SPV_KHR_physical_storage_buffer"));
                 ext_done = true;
             }
-            if (k == annotations_end) out.insert(out.end(), decorations.begin(), decorations.end());
+            if (k == annotations_end) append(out, decorations);
             if (n.op == OpFunction) function = w[2];
-            if (n.op == OpReturn && function == entry) out.insert(out.end(), {word_op(4, OpFunctionCall), void_t, id(), fn}), returns++;
+            if (n.op == OpReturn && function == entry) emit(out, OpFunctionCall, {void_t, id(), fn}), returns++;
             if (n.op == OpFunctionEnd) function = 0;
             if (n.op == OpMemoryModel) {
-                out.insert(out.end(), imports.begin(), imports.end());  // after every extension (the shader's own too)
-                out.insert(out.end(), {w[0], AddressingPhysicalStorageBuffer64, w[2]});
+                append(out, imports);  // after every extension (the shader's own too)
+                emit(out, OpMemoryModel, {AddressingPhysicalStorageBuffer64, w[2]});
                 continue;
             }
             if (n.op == OpEntryPoint && n.at == entry_at) {
-                out.push_back(word_op(uint32_t(n.len + interface.size()), OpEntryPoint));
-                out.insert(out.end(), w + 1, w + n.len);
-                out.insert(out.end(), interface.begin(), interface.end());
+                Words operands(w + 1, w + n.len);
+                append(operands, interface);
+                emit(out, OpEntryPoint, {}, operands);
                 continue;
             }
             out.insert(out.end(), w, w + n.len);
         }
         if (!returns) return false;
-        out.insert(out.end(), {word_op(5, OpFunction), void_t, fn, 0, fn_t, word_op(2, OpLabel), label});
-        out.insert(out.end(), code.begin(), code.end());
-        out.insert(out.end(), {word_op(1, OpReturn), word_op(1, OpFunctionEnd)});
+        emit(out, OpFunction, {void_t, fn, 0, fn_t});
+        emit(out, OpLabel, {label});
+        append(out, code);
+        emit(out, OpReturn, {});
+        emit(out, OpFunctionEnd, {});
         out[3] = bound;
         return true;
     }
@@ -209,8 +171,10 @@ Push declare_push(Module& m, uint32_t f32) {
     p.v2f = m.type(OpTypeVector, {f32, 2});
     // History: vec4[]; pixels: uint64[] (structs: a fresh one each, decorated here).
     const uint32_t hist_arr = m.id(), hist_s = m.id(), pix_arr = m.id(), pix_s = m.id();
-    m.globals.insert(m.globals.end(), {word_op(3, OpTypeRuntimeArray), hist_arr, v4f, word_op(3, OpTypeStruct), hist_s, hist_arr,
-                                       word_op(3, OpTypeRuntimeArray), pix_arr, u64, word_op(3, OpTypeStruct), pix_s, pix_arr});
+    emit(m.globals, OpTypeRuntimeArray, {hist_arr, v4f});
+    emit(m.globals, OpTypeStruct, {hist_s, hist_arr});
+    emit(m.globals, OpTypeRuntimeArray, {pix_arr, u64});
+    emit(m.globals, OpTypeStruct, {pix_s, pix_arr});
     m.decorate({hist_arr, DecorationArrayStride, 16});
     m.decorate({hist_s, DecorationBlock});
     m.member_decorate({hist_s, 0, DecorationOffset, 0});
@@ -220,8 +184,8 @@ Push declare_push(Module& m, uint32_t f32) {
     p.ptr_hist_t = m.type(OpTypePointer, {StoragePhysicalStorageBuffer, hist_s});
     p.ptr_pix_t = m.type(OpTypePointer, {StoragePhysicalStorageBuffer, pix_s});
     const uint32_t block = m.id();
-    m.globals.insert(m.globals.end(), {word_op(15, OpTypeStruct), block, p.ptr_hist_t, p.ptr_pix_t, p.u32, p.u32, p.u32, p.u32,
-                                       p.u32, p.u32, p.u32, p.u32, p.v2f, p.v2f, f32});
+    emit(m.globals, OpTypeStruct, {block, p.ptr_hist_t, p.ptr_pix_t, p.u32, p.u32, p.u32, p.u32, p.u32, p.u32, p.u32, p.u32,
+                                   p.v2f, p.v2f, f32});
     m.decorate({block, DecorationBlock});
     const uint32_t offsets[13] = {0, 8, 16, 20, 24, 28, 32, 36, 40, 44, 48, 56, 64};
     for (uint32_t k = 0; k < 13; k++) m.member_decorate({block, k, DecorationOffset, offsets[k]});
@@ -241,20 +205,21 @@ struct Code {
     std::vector<uint32_t> w;
     uint32_t op(uint32_t o, uint32_t type, std::vector<uint32_t> args) {
         uint32_t r = m.id();
-        w.push_back(word_op(uint32_t(3 + args.size()), o));
-        w.push_back(type), w.push_back(r);
-        w.insert(w.end(), args.begin(), args.end());
+        emit(w, o, {type, r}, args);
         return r;
     }
-    void raw(std::vector<uint32_t> words) { w.insert(w.end(), words.begin(), words.end()); }
+    void label(uint32_t id) { emit(w, OpLabel, {id}); }
+    void branch(uint32_t to) { emit(w, OpBranch, {to}); }
     // if (cond) { then() }: a selection merging into a new block, which the code goes on in. Returns the then-block.
     template <class F>
     uint32_t when(uint32_t cond, F&& then) {
         const uint32_t body = m.id(), merge = m.id();
-        raw({word_op(3, OpSelectionMerge), merge, 0, word_op(4, OpBranchConditional), cond, body, merge});
-        raw({word_op(2, OpLabel), body});
+        emit(w, OpSelectionMerge, {merge, 0});
+        emit(w, OpBranchConditional, {cond, body, merge});
+        label(body);
         then();
-        raw({word_op(2, OpBranch), merge, word_op(2, OpLabel), merge});
+        branch(merge);
+        label(merge);
         return body;
     }
     uint32_t load(uint32_t type, uint32_t ptr) { return op(OpLoad, type, {ptr}); }
@@ -268,24 +233,8 @@ struct Code {
 bool patch_motion_vertex(const std::vector<uint32_t>& in, std::vector<uint32_t>& out) {
     Module m(in);
     if (!m.parse() || m.model != ModelVertex) return false;
-    // gl_Position: a gl_PerVertex member or a variable decorated Position (as nvn_spirv_clip.cpp finds it).
-    uint32_t block = 0, member = 0, position_var = 0;
-    std::map<uint32_t, uint32_t> out_ptr;  // Output pointer type -> pointee
-    for (const Module::Inst& n : m.insts) {
-        const uint32_t* w = &in[n.at];
-        if (n.op == OpMemberDecorate && n.len >= 5 && w[3] == DecorationBuiltIn && w[4] == BuiltInPosition) block = w[1], member = w[2];
-        else if (n.op == OpDecorate && n.len >= 4 && w[2] == DecorationBuiltIn && w[3] == BuiltInPosition) position_var = w[1];
-        else if (n.op == OpTypePointer && n.len == 4 && w[2] == StorageOutput) out_ptr[w[1]] = w[3];
-    }
-    uint32_t pos_var = 0;
-    for (const Module::Inst& n : m.insts) {
-        const uint32_t* w = &in[n.at];
-        if (n.op != OpVariable || n.len < 4 || w[3] != StorageOutput) continue;
-        auto p = out_ptr.find(w[1]);
-        if (p == out_ptr.end()) continue;
-        if ((block && p->second == block) || (!block && w[2] == position_var)) pos_var = w[2];
-    }
-    if (!pos_var) return false;
+    const Position pos_at = find_position(in, m.insts);
+    if (!pos_at.var) return false;
     const uint32_t f32 = m.type(OpTypeFloat, {32});
     const uint32_t v4f = m.type(OpTypeVector, {f32, 4});
     const uint32_t i32 = m.type(OpTypeInt, {32, 1});
@@ -304,11 +253,11 @@ bool patch_motion_vertex(const std::vector<uint32_t>& in, std::vector<uint32_t>&
     const uint32_t zero = m.constant(p.u32, {0});
     const uint32_t fzero = m.constant(f32, {0});
     const uint32_t vzero = m.id();
-    m.globals.insert(m.globals.end(), {word_op(7, 44 /* OpConstantComposite */), v4f, vzero, fzero, fzero, fzero, fzero});
+    emit(m.globals, OpConstantComposite, {v4f, vzero, fzero, fzero, fzero, fzero});
 
     Code c{m, {}};
-    uint32_t pos_ptr = pos_var;
-    if (block) pos_ptr = c.op(OpAccessChain, out_v4, {pos_var, m.constant(p.u32, {member})});
+    uint32_t pos_ptr = pos_at.var;
+    if (pos_at.block) pos_ptr = c.op(OpAccessChain, out_v4, {pos_at.var, m.constant(p.u32, {pos_at.member})});
     const uint32_t pos = c.load(v4f, pos_ptr);
     const uint32_t hist = c.member(p, p.pc_hist, p.ptr_hist_t, 0);
     const uint32_t write_off = c.member(p, p.pc_u32, p.u32, 2), read_off = c.member(p, p.pc_u32, p.u32, 3);
@@ -321,37 +270,38 @@ bool patch_motion_vertex(const std::vector<uint32_t>& in, std::vector<uint32_t>&
     const uint32_t wok = c.op(OpLogicalAnd, boolean, {c.op(OpINotEqual, boolean, {write_off, zero}), in_range});
     c.when(wok, [&] {  // this frame's position kept
         const uint32_t wptr = c.op(OpAccessChain, psb_v4, {hist, zero, c.op(OpIAdd, p.u32, {write_off, slot})});
-        c.raw({word_op(5, OpStore), wptr, pos, MemoryAccessAligned, 16});
+        emit(c.w, OpStore, {wptr, pos, MemoryAccessAligned, 16});
     });
     const uint32_t rok = c.op(OpLogicalAnd, boolean, {c.op(OpINotEqual, boolean, {read_off, zero}), in_range});
     const uint32_t before = m.id();  // the block the read branches from: a label of its own, for the phi
-    c.raw({word_op(2, OpBranch), before, word_op(2, OpLabel), before});
+    c.branch(before);
+    c.label(before);
     const uint32_t old = m.id();
     const uint32_t read = c.when(rok, [&] {  // the last frame's
         const uint32_t rptr = c.op(OpAccessChain, psb_v4, {hist, zero, c.op(OpIAdd, p.u32, {read_off, slot})});
-        c.raw({word_op(6, OpLoad), v4f, old, rptr, MemoryAccessAligned, 16});
+        emit(c.w, OpLoad, {v4f, old, rptr, MemoryAccessAligned, 16});
     });
     const uint32_t prev = c.op(OpPhi, v4f, {old, read, vzero, before});
-    c.raw({word_op(3, OpStore), cur_var, pos});
-    c.raw({word_op(3, OpStore), prev_var, prev});
+    emit(c.w, OpStore, {cur_var, pos});
+    emit(c.w, OpStore, {prev_var, prev});
     (void)bv4;
-    return m.emit(c.w, out);
+    return m.write(c.w, out);
 }
 
 // The fragment shader's colour output 0 when it is a vec4 of floats (a variable decorated Location 0), or 0.
 uint32_t output_location0(const Module& m, uint32_t v4f) {
     uint32_t var = 0;
-    for (const Module::Inst& n : m.insts) {
+    for (const Inst& n : m.insts) {
         const uint32_t* w = &m.in[n.at];
         if (n.op == OpDecorate && n.len >= 4 && w[2] == DecorationLocation && w[3] == 0) var = w[1];
     }
     if (!var) return 0;
     uint32_t ptr_type = 0;
-    for (const Module::Inst& n : m.insts) {
+    for (const Inst& n : m.insts) {
         const uint32_t* w = &m.in[n.at];
         if (n.op == OpVariable && n.len >= 4 && w[2] == var && w[3] == StorageOutput) ptr_type = w[1];
     }
-    for (const Module::Inst& n : m.insts) {
+    for (const Inst& n : m.insts) {
         const uint32_t* w = &m.in[n.at];
         if (n.op == OpTypePointer && n.len == 4 && w[1] == ptr_type) return w[2] == StorageOutput && w[3] == v4f ? var : 0;
     }
@@ -375,16 +325,11 @@ bool patch_motion_fragment(const std::vector<uint32_t>& in, std::vector<uint32_t
     m.decorate({prev_var, DecorationLocation, kPrevLocation});
     m.interface.push_back(cur_var), m.interface.push_back(prev_var);
     if (!m.glsl) {  // PackHalf2x16
-        static const char name[] = "GLSL.std.450";
         m.glsl = m.id();
-        std::vector<uint32_t> words((sizeof name + 3) / 4, 0);
-        std::memcpy(words.data(), name, sizeof name);
-        m.imports.push_back(word_op(uint32_t(2 + words.size()), OpExtInstImport));
-        m.imports.push_back(m.glsl);
-        m.imports.insert(m.imports.end(), words.begin(), words.end());
+        emit(m.imports, OpExtInstImport, {m.glsl}, string_words("GLSL.std.450"));
     }
     const uint32_t zero = m.constant(p.u32, {0}), one = m.constant(p.u32, {1});
-    const uint32_t fzero = m.constant(f32, {0}), fhalf = m.constant(f32, {0x3f000000u});
+    const uint32_t fzero = m.constant(f32, {0}), fhalf = m.constant(f32, {kFloatHalf});
     const uint32_t device = m.constant(p.u32, {1}), relaxed = zero;
     const uint32_t thirty_two = m.constant(p.u32, {32});
     const uint32_t none = m.constant(u64, {0xffffffffu, 0xffffffffu});
@@ -423,7 +368,7 @@ bool patch_motion_fragment(const std::vector<uint32_t>& in, std::vector<uint32_t
     // inverted so the atomicMin and the clear to all ones serve it too (motion.comp: temporal AA's reactive mask).
     if (const uint32_t color = output_location0(m, v4f)) {
         const uint32_t two = m.constant(p.u32, {2}), six = m.constant(p.u32, {6});
-        const uint32_t fone = m.constant(f32, {0x3f800000u}), f255 = m.constant(f32, {0x437f0000u});
+        const uint32_t fone = m.constant(f32, {kFloatOne}), f255 = m.constant(f32, {0x437f0000u});
         const uint32_t translucent = c.op(OpINotEqual, boolean, {c.op(OpBitwiseAnd, p.u32, {flags, six}), zero});
         c.when(translucent, [&] {
             const uint32_t col = c.load(v4f, color);
@@ -439,36 +384,52 @@ bool patch_motion_fragment(const std::vector<uint32_t>& in, std::vector<uint32_t
             c.op(OpAtomicUMin, u64, {ptr, device, relaxed, c.op(OpNot, u64, {c.op(OpUConvert, u64, {u})})});
         });
     }
-    return m.emit(c.w, out);
+    return m.write(c.w, out);
 }
+
+namespace {
+
+constexpr uint32_t kImageOperandsBias = 1;
+
+// An implicit-LOD sample without a bias of its own.
+bool takes_bias(const Inst& n, const uint32_t* w) {
+    return (n.op == OpImageSampleImplicitLod || n.op == OpImageSampleProjImplicitLod) &&
+           !(n.len > 5 && (w[5] & kImageOperandsBias));
+}
+
+// Result type, result, sampled image, coordinate, then the operands mask and what it names: the bias comes first.
+void emit_biased(Words& out, const Inst& n, const uint32_t* w, uint32_t bias) {
+    Words operands{(n.len > 5 ? w[5] : 0) | kImageOperandsBias, bias};
+    if (n.len > 6) operands.insert(operands.end(), w + 6, w + n.len);
+    emit(out, n.op, {w[1], w[2], w[3], w[4]}, operands);
+}
+
+}  // namespace
 
 // The same bias read from the motion patch's push constants (member 12, MotionPush::bias) at each sample instead of a
 // constant: the runtime pushes it per draw (nvn_temporal.cpp: temporal AA's, at its upscaling ratio, into the 3D
 // scene; 0 elsewhere and with temporal AA off), so it follows the settings screen while the game runs. False: the
 // module has no such block (the motion patch did not take), or no sample to bias.
 bool patch_mip_bias_push(const std::vector<uint32_t>& in, std::vector<uint32_t>& out) {
-    constexpr uint32_t OpImageSampleImplicitLod = 87, OpImageSampleProjImplicitLod = 91, ImageOperandsBias = 1;
-    constexpr uint32_t StoragePushConstantC = 9, kBiasMember = 12;
-    if (in.size() < 5) return false;
+    constexpr uint32_t kBiasMember = 12;
+    std::vector<Inst> insts;
+    if (!split(in, insts)) return false;
     uint32_t bound = in[3], model = ~0u, var = 0, var_ptr = 0, u32 = 0, c12 = 0, ptr_f32 = 0, samples = 0;
     size_t first_function = in.size();
     std::map<uint32_t, std::pair<uint32_t, uint32_t>> pointers;  // pointer type -> (storage, pointee)
     std::map<uint32_t, std::vector<uint32_t>> structs;          // struct -> member types
     std::map<uint32_t, bool> floats32;
-    for (size_t i = 5; i < in.size();) {
-        const uint32_t len = in[i] >> 16, op = in[i] & 0xffff;
-        if (!len || i + len > in.size()) return false;
+    for (const Inst& n : insts) {
+        const auto [i, op, len] = n;
         const uint32_t* w = &in[i];
         if (op == OpEntryPoint && model == ~0u) model = w[1];
         else if (op == OpTypeFloat && len == 3) floats32[w[1]] = w[2] == 32;
         else if (op == OpTypeInt && len == 4 && w[2] == 32 && w[3] == 0) u32 = w[1];
         else if (op == OpTypePointer && len == 4) pointers[w[1]] = {w[2], w[3]};
         else if (op == OpTypeStruct) structs[w[1]] = std::vector<uint32_t>(w + 2, w + len);
-        else if (op == OpVariable && len >= 4 && w[3] == StoragePushConstantC) var = w[2], var_ptr = w[1];
+        else if (op == OpVariable && len >= 4 && w[3] == StoragePushConstant) var = w[2], var_ptr = w[1];
         else if (op == OpFunction && first_function == in.size()) first_function = i;
-        else if ((op == OpImageSampleImplicitLod || op == OpImageSampleProjImplicitLod) && !(len > 5 && (w[5] & ImageOperandsBias)))
-            samples++;
-        i += len;
+        else if (takes_bias(n, w)) samples++;
     }
     if (model != ModelFragment || !samples || !var || !u32 || first_function == in.size()) return false;
     const auto vp = pointers.find(var_ptr);
@@ -477,29 +438,23 @@ bool patch_mip_bias_push(const std::vector<uint32_t>& in, std::vector<uint32_t>&
     if (st == structs.end() || st->second.size() <= kBiasMember || !floats32[st->second[kBiasMember]]) return false;
     const uint32_t f32 = st->second[kBiasMember];
     for (const auto& [id, pt] : pointers)
-        if (pt.first == StoragePushConstantC && pt.second == f32) ptr_f32 = id;
+        if (pt.first == StoragePushConstant && pt.second == f32) ptr_f32 = id;
     std::vector<uint32_t> globals;
-    if (!ptr_f32) ptr_f32 = bound++, globals.insert(globals.end(), {word_op(4, OpTypePointer), ptr_f32, StoragePushConstantC, f32});
+    if (!ptr_f32) ptr_f32 = bound++, emit(globals, OpTypePointer, {ptr_f32, StoragePushConstant, f32});
     c12 = bound++;
-    globals.insert(globals.end(), {word_op(4, OpConstant), u32, c12, kBiasMember});
+    emit(globals, OpConstant, {u32, c12, kBiasMember});
     out.assign(in.begin(), in.begin() + 5);
-    for (size_t i = 5; i < in.size();) {
-        const uint32_t len = in[i] >> 16, op = in[i] & 0xffff;
-        const uint32_t* w = &in[i];
-        if (i == first_function) out.insert(out.end(), globals.begin(), globals.end());
-        if ((op == OpImageSampleImplicitLod || op == OpImageSampleProjImplicitLod) && !(len > 5 && (w[5] & ImageOperandsBias))) {
+    for (const Inst& n : insts) {
+        const uint32_t* w = &in[n.at];
+        if (n.at == first_function) append(out, globals);
+        if (takes_bias(n, w)) {
             const uint32_t ptr = bound++, bias = bound++;
-            out.insert(out.end(), {word_op(5, OpAccessChain), ptr_f32, ptr, var, c12, word_op(4, OpLoad), f32, bias, ptr});
-            // Result type, result, sampled image, coordinate, then the operands mask: Bias (bit 0) comes first.
-            out.push_back(word_op(len + (len > 5 ? 1 : 2), op));
-            out.insert(out.end(), w + 1, w + 5);
-            out.push_back((len > 5 ? w[5] : 0) | ImageOperandsBias);
-            out.push_back(bias);
-            if (len > 6) out.insert(out.end(), w + 6, w + len);
+            emit(out, OpAccessChain, {ptr_f32, ptr, var, c12});
+            emit(out, OpLoad, {f32, bias, ptr});
+            emit_biased(out, n, w, bias);
         } else {
-            out.insert(out.end(), w, w + len);
+            out.insert(out.end(), w, w + n.len);
         }
-        i += len;
     }
     out[3] = bound;
     return true;
@@ -510,43 +465,32 @@ bool patch_mip_bias_push(const std::vector<uint32_t>& in, std::vector<uint32_t>&
 // mip the accumulation then holds. Explicit LODs (textureLod: the bloom chain's levels) and depth compares keep
 // theirs, which a sampler's mipLodBias would not. A sample with a bias of its own is left alone.
 bool patch_mip_bias(const std::vector<uint32_t>& in, std::vector<uint32_t>& out, float bias) {
-    constexpr uint32_t OpImageSampleImplicitLod = 87, OpImageSampleProjImplicitLod = 91, ImageOperandsBias = 1;
-    if (in.size() < 5) return false;
+    std::vector<Inst> insts;
+    if (!split(in, insts)) return false;
     uint32_t bound = in[3], f32 = 0, constant = 0, samples = 0, model = ~0u;
     size_t first_function = in.size();
-    uint32_t bias_bits;
-    std::memcpy(&bias_bits, &bias, 4);
-    for (size_t i = 5; i < in.size();) {
-        const uint32_t len = in[i] >> 16, op = in[i] & 0xffff;
-        if (!len || i + len > in.size()) return false;
+    const uint32_t bias_bits = std::bit_cast<uint32_t>(bias);
+    for (const Inst& n : insts) {
+        const auto [i, op, len] = n;
         const uint32_t* w = &in[i];
         if (op == OpEntryPoint && model == ~0u) model = w[1];
         else if (op == OpTypeFloat && len == 3 && w[2] == 32) f32 = w[1];
         else if (op == OpConstant && len == 4 && f32 && w[1] == f32 && w[3] == bias_bits) constant = w[2];
         else if (op == OpFunction && first_function == in.size()) first_function = i;
-        else if ((op == OpImageSampleImplicitLod || op == OpImageSampleProjImplicitLod) && !(len > 5 && (w[5] & ImageOperandsBias)))
-            samples++;
-        i += len;
+        else if (takes_bias(n, w)) samples++;
     }
     if (model != ModelFragment || !samples || !f32 || first_function == in.size()) return false;
     std::vector<uint32_t> globals;
-    if (!constant) constant = bound++, globals = {word_op(4, OpConstant), f32, constant, bias_bits};
+    if (!constant) constant = bound++, emit(globals, OpConstant, {f32, constant, bias_bits});
     out.assign(in.begin(), in.begin() + 5);
-    for (size_t i = 5; i < in.size();) {
-        const uint32_t len = in[i] >> 16, op = in[i] & 0xffff;
-        const uint32_t* w = &in[i];
-        if (i == first_function) out.insert(out.end(), globals.begin(), globals.end());
-        if ((op == OpImageSampleImplicitLod || op == OpImageSampleProjImplicitLod) && !(len > 5 && (w[5] & ImageOperandsBias))) {
-            // Result type, result, sampled image, coordinate, then the operands mask: Bias (bit 0) comes first.
-            out.push_back(word_op(len + (len > 5 ? 1 : 2), op));
-            out.insert(out.end(), w + 1, w + 5);
-            out.push_back((len > 5 ? w[5] : 0) | ImageOperandsBias);
-            out.push_back(constant);
-            if (len > 6) out.insert(out.end(), w + 6, w + len);
+    for (const Inst& n : insts) {
+        const uint32_t* w = &in[n.at];
+        if (n.at == first_function) append(out, globals);
+        if (takes_bias(n, w)) {
+            emit_biased(out, n, w, constant);
         } else {
-            out.insert(out.end(), w, w + len);
+            out.insert(out.end(), w, w + n.len);
         }
-        i += len;
     }
     out[3] = bound;
     return true;

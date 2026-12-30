@@ -120,7 +120,9 @@ void build_offline(const std::vector<std::vector<const ShaderInfo*>>& programs,
                    const std::vector<const ShaderInfo*>& computes, const std::vector<PipelineKey>& keys, bool motion,
                    const std::function<void(int, size_t, size_t)>& progress);
 bool depth_remap();  // NX_CLIP_Z_PATCH: clip z -w..w mapped in the vertex shaders, not by VK_EXT_depth_clip_control
-bool patch_clip_z(const std::vector<uint32_t>& in, std::vector<uint32_t>& out);  // nvn_spirv_clip.cpp
+bool patch_clip_z(const std::vector<uint32_t>& in, std::vector<uint32_t>& out);  // nvn_spirv_position.cpp
+// A copy of a vertex module whose gl_Position.xy is multiplied by specialization constants 0 and 1 (default 1.0).
+bool patch_x_scale(const std::vector<uint32_t>& in, std::vector<uint32_t>& out);  // nvn_spirv_position.cpp
 void clip_z_module(const ShaderInfo* s, std::vector<uint32_t>& code);  // patch_clip_z if depth_remap
 // nvn_spirv_motion.cpp: temporal AA's object motion vectors (skinned models' history and per-pixel motion).
 bool patch_motion_vertex(const std::vector<uint32_t>& in, std::vector<uint32_t>& out);

@@ -6,35 +6,16 @@
 #include <map>
 #include <set>
 
+#include "nvn/shaders/spirv_edit.h"
 #include "nvn/vk/nvn_pipeline.h"
 
 namespace nx::nvn {
 
-namespace {
-
-enum : uint32_t {
-    OpTypeInt = 21, OpTypeFloat = 22, OpTypePointer = 32, OpConstant = 43, OpFunction = 54, OpVariable = 59,
-    OpLoad = 61, OpStore = 62, OpAccessChain = 65, OpDecorate = 71, OpMemberDecorate = 72, OpFMul = 133,
-    DecorationBuiltIn = 11, DecorationBinding = 33, DecorationDescriptorSet = 34, DecorationOffset = 35,
-    BuiltInPointSize = 1, StorageUniform = 2, StorageOutput = 3,
-};
-
-struct Inst {
-    size_t at;
-    uint32_t op, len;
-};
-
-}  // namespace
+using namespace spv;
 
 bool patch_point_size_scale(const std::vector<uint32_t>& in, std::vector<uint32_t>& out) {
-    if (in.size() < 5) return false;
     std::vector<Inst> insts;
-    for (size_t i = 5; i < in.size();) {
-        uint32_t len = in[i] >> 16;
-        if (!len || i + len > in.size()) return false;
-        insts.push_back({i, in[i] & 0xffff, len});
-        i += len;
-    }
+    if (!split(in, insts)) return false;
     uint32_t bound = in[3], f32 = 0, i32 = 0, ptr_f32 = 0, block = 0, member = 0, point_var = 0;
     std::map<uint32_t, uint32_t> set, binding, var_type, ptr_pointee, member_at_0xc0, constant;  // id -> value
     std::map<uint32_t, uint32_t> i32_const;                                                    // value -> id
@@ -86,17 +67,17 @@ bool patch_point_size_scale(const std::vector<uint32_t>& in, std::vector<uint32_
     }
     auto scaled = [&](const uint32_t* w) {  // a store of a point size, other than the translator's 1.0
         auto k = constant.find(w[2]);
-        return point_ptrs.count(w[1]) && (k == constant.end() || k->second != 0x3f800000);
+        return point_ptrs.count(w[1]) && (k == constant.end() || k->second != kFloatOne);
     };
     int stores = 0;
     for (const Inst& n : insts) stores += n.op == OpStore && n.len >= 3 && scaled(&in[n.at]);
     if (!stores) return false;
 
     std::vector<uint32_t> globals;  // types and constants missing, before the first function
-    if (!ptr_f32) ptr_f32 = bound++, globals.insert(globals.end(), {(4u << 16) | OpTypePointer, ptr_f32, StorageUniform, f32});
+    if (!ptr_f32) ptr_f32 = bound++, emit(globals, OpTypePointer, {ptr_f32, StorageUniform, f32});
     auto int_const = [&](uint32_t v) {
         auto [it, added] = i32_const.emplace(v, 0);
-        if (added) it->second = bound++, globals.insert(globals.end(), {(4u << 16) | OpConstant, i32, it->second, v});
+        if (added) it->second = bound++, emit(globals, OpConstant, {i32, it->second, v});
         return it->second;
     };
     const uint32_t c_member = int_const(scale_member), c_zero = int_const(0);
@@ -104,12 +85,12 @@ bool patch_point_size_scale(const std::vector<uint32_t>& in, std::vector<uint32_
     out.assign(in.begin(), in.begin() + 5);
     for (const Inst& n : insts) {
         const uint32_t* w = &in[n.at];
-        if (n.at == first_function) out.insert(out.end(), globals.begin(), globals.end());
+        if (n.at == first_function) append(out, globals);
         if (n.op == OpStore && n.len >= 3 && scaled(w)) {
             uint32_t p = bound++, s = bound++, r = bound++;
-            out.insert(out.end(), {(6u << 16) | OpAccessChain, ptr_f32, p, support, c_member, c_zero});
-            out.insert(out.end(), {(4u << 16) | OpLoad, f32, s, p});
-            out.insert(out.end(), {(5u << 16) | OpFMul, f32, r, w[2], s});
+            emit(out, OpAccessChain, {ptr_f32, p, support, c_member, c_zero});
+            emit(out, OpLoad, {f32, s, p});
+            emit(out, OpFMul, {f32, r, w[2], s});
             out.insert(out.end(), w, w + n.len);
             out[out.size() - n.len + 2] = r;  // the store keeps its memory operands
             continue;

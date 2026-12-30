@@ -24,6 +24,7 @@
 #include <unordered_map>
 
 #include "nvn/vk/nvn_pipeline.h"
+#include "nvn/shaders/spirv_edit.h"
 #include "nvn/present/nvn_ultrawide.h"
 #include "platform/platform.h"
 #include "util/env.h"
@@ -106,57 +107,29 @@ std::recursive_mutex g_module_lock;
 // declares the interlock. Storage buffers the vertex stage never writes get NonWritable; the interlock (capability,
 // extension, execution modes, begin/end) is dropped, losing only its ordering of overlapping fragments.
 namespace {
-std::string spirv_string(const uint32_t* w, uint32_t n) {
-    std::string s;
-    for (uint32_t i = 0; i < n; i++)
-        for (int b = 0; b < 4; b++) {
-            const char c = char(w[i] >> 8 * b & 0xff);
-            if (!c) return s;
-            s += c;
-        }
-    return s;
-}
-
 void device_compat_module(const ShaderInfo* s, std::vector<uint32_t>& code) {
-    enum : uint32_t {
-        OpExtension = 10, OpCapability = 17, OpEntryPoint = 15, OpExecutionMode = 16, OpFunctionCall = 57, OpVariable = 59,
-        OpTypePointer = 32, OpStore = 62, OpCopyMemory = 63, OpCopyMemorySized = 64, OpAccessChain = 65,
-        OpInBoundsAccessChain = 66, OpPtrAccessChain = 67, OpInBoundsPtrAccessChain = 70, OpDecorate = 71,
-        OpMemberDecorate = 72, OpDecorationGroup = 73, OpCopyObject = 83, OpBitcast = 124, OpSelect = 169,
-        OpAtomicStore = 228, OpAtomicExchange = 229, OpAtomicXor = 242, OpPhi = 245, OpAtomicFlagTestAndSet = 318,
-        OpAtomicFlagClear = 319, OpBeginInterlock = 5364, OpEndInterlock = 5365, OpAtomicFMin = 5614, OpAtomicFMax = 5615,
-        OpAtomicFAdd = 6035, StorageUniform = 2, StorageBuffer = 12, DecorationBufferBlock = 3, DecorationNonWritable = 24,
-    };
+    using namespace spv;
     static const bool vertex_stores = vk_features().vertexPipelineStoresAndAtomics == VK_TRUE;
     static const bool interlock = vk_fragment_interlock();
-    if ((vertex_stores && interlock) || code.size() < 5 || code[0] != 0x07230203) return;
-    const size_t n = code.size();
-    auto each = [&](auto&& fn) {
-        for (size_t i = 5; i < n;) {
-            const uint32_t len = code[i] >> 16, op = code[i] & 0xffff;
-            if (!len || i + len > n) return false;
-            fn(i, op, len);
-            i += len;
-        }
-        return true;
-    };
+    if ((vertex_stores && interlock) || code.empty() || code[0] != 0x07230203) return;
+    std::vector<Inst> insts;
+    if (!split(code, insts)) return;
     bool vertex_like = false, has_interlock = false;
     std::unordered_map<uint32_t, uint32_t> ptr_class, ptr_pointee;  // OpTypePointer id -> storage class, pointee
     std::set<uint32_t> buffer_blocks, nonwritable;
     std::vector<uint32_t> buffers;  // storage-buffer variables
-    if (!each([&](size_t i, uint32_t op, uint32_t len) {
-            if (op == OpEntryPoint && len > 1) vertex_like |= code[i + 1] <= 3;  // Vertex, TessControl, TessEval, Geometry
-            else if (op == OpCapability && len > 1) has_interlock |= code[i + 1] == 5363 || code[i + 1] == 5372 || code[i + 1] == 5378;
-            else if (op == OpTypePointer && len > 3) ptr_class[code[i + 1]] = code[i + 2], ptr_pointee[code[i + 1]] = code[i + 3];
-            else if (op == OpDecorate && len > 2 && code[i + 2] == DecorationBufferBlock) buffer_blocks.insert(code[i + 1]);
-            else if (op == OpDecorate && len > 2 && code[i + 2] == DecorationNonWritable) nonwritable.insert(code[i + 1]);
-            else if (op == OpVariable && len > 3) {
-                const uint32_t sc = code[i + 3];
-                if (sc == StorageBuffer || (sc == StorageUniform && buffer_blocks.count(ptr_pointee[code[i + 1]])))
-                    buffers.push_back(code[i + 2]);
-            }
-        }))
-        return;
+    for (const auto& [i, op, len] : insts) {
+        if (op == OpEntryPoint && len > 1) vertex_like |= code[i + 1] <= 3;  // Vertex, TessControl, TessEval, Geometry
+        else if (op == OpCapability && len > 1) has_interlock |= code[i + 1] == 5363 || code[i + 1] == 5372 || code[i + 1] == 5378;
+        else if (op == OpTypePointer && len > 3) ptr_class[code[i + 1]] = code[i + 2], ptr_pointee[code[i + 1]] = code[i + 3];
+        else if (op == OpDecorate && len > 2 && code[i + 2] == DecorationBufferBlock) buffer_blocks.insert(code[i + 1]);
+        else if (op == OpDecorate && len > 2 && code[i + 2] == DecorationNonWritable) nonwritable.insert(code[i + 1]);
+        else if (op == OpVariable && len > 3) {
+            const uint32_t sc = code[i + 3];
+            if (sc == StorageStorageBuffer || (sc == StorageUniform && buffer_blocks.count(ptr_pointee[code[i + 1]])))
+                buffers.push_back(code[i + 2]);
+        }
+    }
     const bool fix_vertex = !vertex_stores && vertex_like && !buffers.empty();
     const bool fix_interlock = !interlock && has_interlock;
     if (!fix_vertex && !fix_interlock) return;
@@ -168,7 +141,7 @@ void device_compat_module(const ShaderInfo* s, std::vector<uint32_t>& code) {
         auto mark = [&](uint32_t id) {
             if (auto it = root.find(id); it != root.end()) written.insert(it->second);
         };
-        each([&](size_t i, uint32_t op, uint32_t len) {
+        for (const auto& [i, op, len] : insts) {
             switch (op) {
             case OpAccessChain: case OpInBoundsAccessChain: case OpPtrAccessChain: case OpInBoundsPtrAccessChain:
             case OpCopyObject: case OpBitcast:
@@ -186,34 +159,32 @@ void device_compat_module(const ShaderInfo* s, std::vector<uint32_t>& code) {
                 for (uint32_t k = 4; k < len; k++) mark(code[i + k]);
                 break;
             default:
-                if (((op >= OpAtomicExchange && op <= OpAtomicXor) || op == OpAtomicFlagTestAndSet || op == OpAtomicFMin ||
-                     op == OpAtomicFMax || op == OpAtomicFAdd) && len > 3)
-                    mark(code[i + 3]);
+                if ((changes_atomically(op) || op == OpAtomicFlagTestAndSet) && len > 3) mark(code[i + 3]);
             }
-        });
+        }
         int kept = 0;
         for (uint32_t v : buffers) {
             if (written.count(v)) kept++;
-            else if (!nonwritable.count(v)) add.insert(add.end(), {3u << 16 | OpDecorate, v, DecorationNonWritable});
+            else if (!nonwritable.count(v)) emit(add, OpDecorate, {v, DecorationNonWritable});
         }
         if (kept) log("nvn/vk: shader %s: %d vertex-stage storage buffers written, left as they are", s->hash.c_str(), kept);
     }
     std::vector<uint32_t> out(code.begin(), code.begin() + 5);
-    out.reserve(n + add.size());
+    out.reserve(code.size() + add.size());
     bool added = add.empty();
-    each([&](size_t i, uint32_t op, uint32_t len) {
+    for (const auto& [i, op, len] : insts) {
         if (!added && (op == OpDecorate || op == OpMemberDecorate || op == OpDecorationGroup)) {
-            out.insert(out.end(), add.begin(), add.end());
+            append(out, add);
             added = true;
         }
         if (fix_interlock) {
-            if (op == OpCapability && len > 1 && (code[i + 1] == 5363 || code[i + 1] == 5372 || code[i + 1] == 5378)) return;
-            if (op == OpExtension && spirv_string(&code[i + 1], len - 1) == "SPV_EXT_fragment_shader_interlock") return;
-            if (op == OpExecutionMode && len > 2 && code[i + 2] >= 5366 && code[i + 2] <= 5371) return;
-            if (op == OpBeginInterlock || op == OpEndInterlock) return;
+            if (op == OpCapability && len > 1 && (code[i + 1] == 5363 || code[i + 1] == 5372 || code[i + 1] == 5378)) continue;
+            if (op == OpExtension && string_of(&code[i + 1], len - 1) == "SPV_EXT_fragment_shader_interlock") continue;
+            if (op == OpExecutionMode && len > 2 && code[i + 2] >= 5366 && code[i + 2] <= 5371) continue;
+            if (op == OpBeginInterlock || op == OpEndInterlock) continue;
         }
         out.insert(out.end(), code.begin() + i, code.begin() + i + len);
-    });
+    }
     if (!added) return;  // no annotation section to put the decorations in: left as it is
     code.swap(out);
 }

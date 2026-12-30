@@ -75,7 +75,5 @@ bool uw_ortho_on();                    // the UI's projections are widened at th
 void uw_ui_vertex_shader(const ShaderInfo* vs);  // learned: drew into a UI layer target
 bool uw_is_ui_vertex_shader(const ShaderInfo* vs);
 bool uw_vs_scaled(const ShaderInfo* vs);  // does this vertex shader's position get the UI squeeze
-// A copy of a vertex module whose gl_Position.xy is multiplied by specialization constants 0 and 1 (default 1.0).
-bool patch_x_scale(const std::vector<uint32_t>& in, std::vector<uint32_t>& out);
 
 }  // namespace nx::nvn

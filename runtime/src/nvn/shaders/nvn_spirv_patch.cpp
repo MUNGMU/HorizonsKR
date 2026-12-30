@@ -7,28 +7,19 @@
 // patch_int_inputs() rewrites a module so the chosen locations are declared as ivec4/uvec4 and every load is bitcast
 // back to the float the rest of the code expects: the Maxwell semantics exactly.
 #include <algorithm>
-#include <cstring>
 #include <map>
 #include <set>
 #include <mutex>
 
+#include "nvn/shaders/spirv_edit.h"
 #include "nvn/vk/nvn_pipeline.h"
 #include "util/env.h"
 
 namespace nx::nvn {
 
+using namespace spv;
+
 namespace {
-
-enum : uint32_t {
-    OpTypeInt = 21, OpTypeFloat = 22, OpTypeVector = 23, OpTypePointer = 32, OpFunction = 54, OpVariable = 59,
-    OpLoad = 61, OpAccessChain = 65, OpInBoundsAccessChain = 66, OpDecorate = 71, OpBitcast = 124,
-    DecorationLocation = 30, StorageInput = 1,
-};
-
-struct Inst {
-    size_t at;  // word index
-    uint32_t op, len;
-};
 
 // True if the instruction at `w` passes pointer `id` to something other than a load or an access chain: OpStore,
 // OpCopyMemory, OpFunctionCall, OpCopyObject, OpPtrAccessChain, OpExtInst (InterpolateAt*); with `load`, OpLoad too.
@@ -40,10 +31,11 @@ bool other_pointer_use(const uint32_t* w, uint32_t op, uint32_t len, uint32_t id
         return false;
     };
     switch (op) {
-        case 61: return load && any(3, 4);                    // OpLoad: the pointer
-        case 62: case 63: return any(1, 3);                   // OpStore, OpCopyMemory: the two operands
-        case 57: case 12: return any(op == 57 ? 4 : 5, len);  // OpFunctionCall, OpExtInst: the arguments
-        case 83: case 67: return any(3, len);                 // OpCopyObject, OpPtrAccessChain
+        case OpLoad: return load && any(3, 4);
+        case OpStore: case OpCopyMemory: return any(1, 3);
+        case OpFunctionCall: return any(4, len);
+        case OpExtInst: return any(5, len);
+        case OpCopyObject: case OpPtrAccessChain: return any(3, len);
         default: return false;
     }
 }
@@ -72,14 +64,8 @@ uint32_t vertex_int_kind(uint32_t nvn_format) {
 }
 
 bool patch_int_inputs(const std::vector<uint32_t>& in, const uint8_t kinds[16], std::vector<uint32_t>& out) {
-    if (in.size() < 5) return false;
     std::vector<Inst> insts;
-    for (size_t i = 5; i < in.size();) {
-        uint32_t len = in[i] >> 16;
-        if (!len || i + len > in.size()) return false;
-        insts.push_back({i, in[i] & 0xffff, len});
-        i += len;
-    }
+    if (!split(in, insts)) return false;
     uint32_t bound = in[3];
     std::map<uint32_t, uint32_t> location;               // id -> Location
     std::map<std::pair<uint32_t, uint32_t>, uint32_t> ints;  // (width, signed) -> id
@@ -127,7 +113,7 @@ bool patch_int_inputs(const std::vector<uint32_t>& in, const uint8_t kinds[16], 
                 return it->second;
             }
             uint32_t id = bound++;
-            types.insert(types.end(), {(4u << 16) | op, id, a, b});
+            emit(types, op, {id, a, b});
             table[key] = id;
             return id;
         };
@@ -140,7 +126,7 @@ bool patch_int_inputs(const std::vector<uint32_t>& in, const uint8_t kinds[16], 
     if (!ok) return false;
     out.assign(in.begin(), in.begin() + 5);
     for (const Inst& n : insts) {
-        if (n.at == insert_at) out.insert(out.end(), types.begin(), types.end());
+        if (n.at == insert_at) append(out, types);
         std::vector<uint32_t> w(in.begin() + n.at, in.begin() + n.at + n.len);
         if (n.op == OpVariable && patched.count(w[2])) {
             w[1] = t[patched[w[2]]].ptr_vec4;
@@ -154,11 +140,12 @@ bool patch_int_inputs(const std::vector<uint32_t>& in, const uint8_t kinds[16], 
             w[1] = type == v4f ? t[s].vec4 : t[s].scalar;
             w[2] = loaded;
             out.insert(out.end(), w.begin(), w.end());
-            out.insert(out.end(), {(4u << 16) | OpBitcast, type, result, loaded});
+            emit(out, OpBitcast, {type, result, loaded});
             continue;
-        } else if (n.op == 62 || n.op == 63 || n.op == 57 || n.op == 83 || n.op == 67) {
-            // OpStore, OpCopyMemory, OpFunctionCall, OpCopyObject, OpPtrAccessChain on a patched pointer would keep
-            // the float type (the translator emits none of them for inputs): leave this module as it is.
+        } else if (n.op == OpStore || n.op == OpCopyMemory || n.op == OpFunctionCall || n.op == OpCopyObject ||
+                   n.op == OpPtrAccessChain) {
+            // On a patched pointer these would keep the float type (the translator emits none of them for inputs):
+            // leave this module as it is.
             for (uint32_t k = 1; k < n.len; k++)
                 if (patched.count(w[k])) return false;
         }
@@ -171,29 +158,24 @@ bool patch_int_inputs(const std::vector<uint32_t>& in, const uint8_t kinds[16], 
 // Whether the code reinterprets vertex input `location` as an integer's bits (the skinning above), through loads,
 // access chains, function variables and composites: the module its draws need is then patch_int_inputs's.
 bool reads_input_as_int(const std::vector<uint32_t>& in, uint32_t location) {
-    enum : uint32_t { OpVectorShuffle = 79, OpCompositeConstruct = 80, OpCompositeExtract = 81, OpCopyObject = 83,
-                      OpStore = 62 };
-    if (in.size() < 5) return false;
+    std::vector<Inst> insts;
+    if (!split(in, insts)) return false;
     const uint32_t bound = in[3];
     std::vector<uint8_t> is_int(bound), at_location(bound), ptr(bound), val(bound);
     auto ok = [&](uint32_t id) { return id < bound; };
-    for (size_t i = 5; i < in.size();) {
+    for (const auto& [i, op, len] : insts) {
         const uint32_t* w = &in[i];
-        const uint32_t len = w[0] >> 16, op = w[0] & 0xffff;
-        if (!len || i + len > in.size()) return false;
         if (op == OpDecorate && len >= 4 && w[2] == DecorationLocation && w[3] == location && ok(w[1])) at_location[w[1]] = 1;
         else if (op == OpTypeInt && len >= 2 && ok(w[1])) is_int[w[1]] = 1;
         else if (op == OpVariable && len >= 4 && w[3] == StorageInput && ok(w[2]) && at_location[w[2]]) ptr[w[2]] = 1;
-        i += len;
     }
     for (bool changed = true; changed;) {  // until nothing more is reached: a store can come before its loads
         changed = false;
         auto mark = [&](std::vector<uint8_t>& set, uint32_t id) {
             if (ok(id) && !set[id]) set[id] = 1, changed = true;
         };
-        for (size_t i = 5; i < in.size(); i += in[i] >> 16) {
+        for (const auto& [i, op, len] : insts) {
             const uint32_t* w = &in[i];
-            const uint32_t len = w[0] >> 16, op = w[0] & 0xffff;
             if ((op == OpAccessChain || op == OpInBoundsAccessChain) && len >= 4 && ok(w[3]) && ptr[w[3]]) mark(ptr, w[2]);
             else if (op == OpLoad && len >= 4 && ok(w[3]) && ptr[w[3]]) mark(val, w[2]);
             else if (op == OpStore && len >= 3 && ok(w[2]) && val[w[2]]) mark(ptr, w[1]);
@@ -215,19 +197,9 @@ bool reads_input_as_int(const std::vector<uint32_t>& in, uint32_t location) {
 // command buffer (VK_ERROR_DEVICE_LOST). Fix: the array index of such reads is clamped to 4095 (UMin: negative indices
 // clamp too) and those bindings are bound zero-padded to 64 KB, so every read past the data returns 0.
 bool clamp_uniform_indices(const std::vector<uint32_t>& in, std::vector<uint32_t>* out, uint64_t* bindings) {
-    enum : uint32_t {
-        OpExtInstImport = 11, OpExtInst = 12, OpConstant = 43, OpStore = 62, OpDecorate = 71, OpLabel = 248,
-        DecorationBinding = 33, DecorationDescriptorSet = 34, StorageUniform = 2, GlslUMin = 38,
-    };
     if (bindings) *bindings = 0;
-    if (in.size() < 5) return false;
     std::vector<Inst> insts;
-    for (size_t i = 5; i < in.size();) {
-        uint32_t len = in[i] >> 16;
-        if (!len || i + len > in.size()) return false;
-        insts.push_back({i, in[i] & 0xffff, len});
-        i += len;
-    }
+    if (!split(in, insts)) return false;
     // Per id (below the header's bound; the loader runs this on every shader it meets, maps made it ~0.3 ms each).
     const uint32_t ids = in[3];
     uint32_t glsl = 0, bound = ids;
@@ -238,9 +210,7 @@ bool clamp_uniform_indices(const std::vector<uint32_t>& in, std::vector<uint32_t
     size_t first_function = in.size();
     for (const Inst& n : insts) {
         const uint32_t* w = &in[n.at];
-        if (n.op == OpExtInstImport && n.len >= 3 &&
-            std::strcmp(reinterpret_cast<const char*>(w + 2), "GLSL.std.450") == 0)
-            glsl = w[1];
+        if (n.op == OpExtInstImport && n.len >= 3 && string_of(w + 2, n.len - 2) == "GLSL.std.450") glsl = w[1];
         else if (n.op == OpDecorate && n.len >= 4 && w[2] == DecorationBinding) { if (id(w[1])) binding[w[1]] = w[3]; }
         else if (n.op == OpDecorate && n.len >= 4 && w[2] == DecorationDescriptorSet) { if (id(w[1])) set[w[1]] = w[3]; }
         else if (n.op == OpTypeInt && n.len == 4 && w[2] == 32) { if (id(w[1])) is_int[w[1]] = 1; }
@@ -249,9 +219,7 @@ bool clamp_uniform_indices(const std::vector<uint32_t>& in, std::vector<uint32_t
             if (id(w[2])) constant[w[2]] = 1;
             if (id(w[1]) && is_int[w[1]] && w[3] == 4095) int_4095[w[1]] = w[2];
         } else if (n.op == OpFunction) first_function = std::min(first_function, n.at);
-        // Values inside functions: <op> <type> <id> (the few instructions without a result are skipped).
-        if (n.at > first_function && n.len >= 3 && n.op != OpStore && n.op != OpDecorate && n.op != OpLabel &&
-            n.op != OpFunction && (n.op < 246 || n.op > 256) && id(w[2]) && !type_of[w[2]])
+        if (n.at > first_function && has_result(n) && id(w[2]) && !type_of[w[2]])
             type_of[w[2]] = w[1];
     }
     if (!glsl) return false;
@@ -274,21 +242,22 @@ bool clamp_uniform_indices(const std::vector<uint32_t>& in, std::vector<uint32_t
     for (uint32_t type = 0; type < ids; type++)  // ascending type ids, as the map this replaced
         if (is_int[type] && !int_4095[type]) {
             int_4095[type] = bound++;
-            constants.insert(constants.end(), {(4u << 16) | OpConstant, type, int_4095[type], 4095});
+            emit(constants, OpConstant, {type, int_4095[type], 4095});
         }
     out->assign(in.begin(), in.begin() + 5);
     out->reserve(in.size() + constants.size() + clamp.size() * 7);
     auto c = clamp.begin();
     for (const Inst& n : insts) {
-        if (n.at == first_function) out->insert(out->end(), constants.begin(), constants.end());
+        if (n.at == first_function) append(*out, constants);
         const size_t start = out->size();
         out->insert(out->end(), in.begin() + long(n.at), in.begin() + long(n.at + n.len));
         if (c != clamp.end() && c->first == n.at) {
             const uint32_t clamped = bound++;
             const uint32_t index = (*out)[start + 5];
             (*out)[start + 5] = clamped;
-            out->insert(out->begin() + long(start), {(7u << 16) | OpExtInst, c->second, clamped, glsl, GlslUMin, index,
-                                                      int_4095[c->second]});
+            Words min;
+            emit(min, OpExtInst, {c->second, clamped, glsl, GlslUMin, index, int_4095[c->second]});
+            out->insert(out->begin() + long(start), min.begin(), min.end());
             ++c;
         }
     }
@@ -304,15 +273,9 @@ bool clamp_uniform_indices(const std::vector<uint32_t>& in, std::vector<uint32_t
 // size Maxwell allocates per work group.
 // resize_shared_memory() redeclares the Workgroup array with ceil(bytes / 4) elements. Only shrinks.
 bool resize_shared_memory(const std::vector<uint32_t>& in, uint32_t bytes, std::vector<uint32_t>& out) {
-    enum : uint32_t { OpTypeArray = 28, OpConstant = 43, StorageWorkgroup = 4 };
-    if (in.size() < 5 || !bytes) return false;
+    if (!bytes) return false;
     std::vector<Inst> insts;
-    for (size_t i = 5; i < in.size();) {
-        uint32_t len = in[i] >> 16;
-        if (!len || i + len > in.size()) return false;
-        insts.push_back({i, in[i] & 0xffff, len});
-        i += len;
-    }
+    if (!split(in, insts)) return false;
     std::map<uint32_t, std::pair<uint32_t, uint32_t>> constant, array, ptr;  // id -> (type, value) / (elem, length id)
     std::map<uint32_t, uint32_t> int_width;                                  //   / (storage, pointee)
     uint32_t var = 0, count = 0;
@@ -334,16 +297,17 @@ bool resize_shared_memory(const std::vector<uint32_t>& in, uint32_t bytes, std::
     uint32_t elems = (bytes + 3) / 4;
     if (c == constant.end() || elems >= c->second.second) return false;
     // Uses other than access chains (a load or copy of the whole array) would need the old type.
-    // (OpLoad, OpStore, OpCopyMemory, OpFunctionCall, OpCopyObject, OpPtrAccessChain; the translator emits none.)
+    // (The translator emits none.)
     for (const Inst& n : insts)
         if (other_pointer_use(&in[n.at], n.op, n.len, var, true)) return false;
     uint32_t bound = in[3], length = bound++, type = bound++, pointer = bound++;
     out.assign(in.begin(), in.begin() + var_at);
-    out.insert(out.end(), {(4u << 16) | OpConstant, c->second.first, length, elems,         //
-                           (4u << 16) | OpTypeArray, type, a->second.first, length,          //
-                           (4u << 16) | OpTypePointer, pointer, StorageWorkgroup, type});
+    emit(out, OpConstant, {c->second.first, length, elems});
+    emit(out, OpTypeArray, {type, a->second.first, length});
+    emit(out, OpTypePointer, {pointer, StorageWorkgroup, type});
+    const size_t moved_to = out.size();
     out.insert(out.end(), in.begin() + var_at, in.end());
-    out[var_at + 12 + 1] = pointer;  // the variable's result type
+    out[moved_to + 1] = pointer;  // the variable's result type
     out[3] = bound;
     return true;
 }
@@ -355,15 +319,9 @@ bool resize_shared_memory(const std::vector<uint32_t>& in, uint32_t bytes, std::
 // (Translator.cs, InitializeOutputComponent). default_unwritten_inputs() turns the chosen input locations of a
 // fragment module into Private variables with that initializer.
 bool default_unwritten_inputs(const std::vector<uint32_t>& in, uint32_t locations, std::vector<uint32_t>& out) {
-    enum : uint32_t { OpEntryPoint = 15, OpConstant = 43, OpConstantComposite = 44, StoragePrivate = 6, ModelFragment = 4 };
-    if (in.size() < 5 || !locations) return false;
+    if (!locations) return false;
     std::vector<Inst> insts;
-    for (size_t i = 5; i < in.size();) {
-        uint32_t len = in[i] >> 16;
-        if (!len || i + len > in.size()) return false;
-        insts.push_back({i, in[i] & 0xffff, len});
-        i += len;
-    }
+    if (!split(in, insts)) return false;
     std::map<uint32_t, uint32_t> location, scalar_width;         // id -> Location / int or float width
     std::map<uint32_t, std::pair<uint32_t, uint32_t>> vec, ptr;  // id -> (component, count) / (storage, pointee)
     bool fragment = false;
@@ -389,7 +347,7 @@ bool default_unwritten_inputs(const std::vector<uint32_t>& in, uint32_t location
         auto& id = private_ptr[pointee];
         if (!id) {
             id = bound++;
-            globals.insert(globals.end(), {(4u << 16) | OpTypePointer, id, StoragePrivate, pointee});
+            emit(globals, OpTypePointer, {id, StoragePrivate, pointee});
         }
         return id;
     };
@@ -405,13 +363,14 @@ bool default_unwritten_inputs(const std::vector<uint32_t>& in, uint32_t location
         if (scalar_width[comp] != 32) return false;  // arrays, blocks, 16/64-bit: not produced for attributes
         insert_at = std::min(insert_at, n.at);
         uint32_t zero = bound++, one = bound++, value = bound++;
-        globals.insert(globals.end(), {(4u << 16) | OpConstant, comp, zero, 0u,  //
-                                       (4u << 16) | OpConstant, comp, one, 0x3f800000u});  // 1.0f (bits for ints)
+        emit(globals, OpConstant, {comp, zero, 0});
+        emit(globals, OpConstant, {comp, one, kFloatOne});  // the bits, for ints too
         if (count == 1) {
             value = zero;
         } else {
-            globals.insert(globals.end(), {((3u + count) << 16) | OpConstantComposite, pointee, value});
-            for (uint32_t k = 0; k < count; k++) globals.push_back(k == 3 ? one : zero);
+            Words parts(count, zero);
+            if (count == 4) parts[3] = one;
+            emit(globals, OpConstantComposite, {pointee, value}, parts);
         }
         pointer_to(comp);  // for the access chains
         patched[w[2]] = pointer_to(pointee);
@@ -422,20 +381,22 @@ bool default_unwritten_inputs(const std::vector<uint32_t>& in, uint32_t location
     const bool interface_private = in[1] >= 0x10400;  // SPIR-V 1.4+: every global is in the interface list
     out.assign(in.begin(), in.begin() + 5);
     for (const Inst& n : insts) {
-        if (n.at == insert_at) out.insert(out.end(), globals.begin(), globals.end());
+        if (n.at == insert_at) append(out, globals);
         std::vector<uint32_t> w(in.begin() + n.at, in.begin() + n.at + n.len);
         if (n.op == OpEntryPoint && !interface_private) {
             size_t k = 3;
             while (k < w.size() && (w[k] >> 24) != 0) k++;  // the name: a nul-terminated string
-            std::vector<uint32_t> e(w.begin(), w.begin() + std::min(k + 1, w.size()));
+            Words operands(w.begin() + 1, w.begin() + std::min(k + 1, w.size()));
             for (size_t j = k + 1; j < w.size(); j++)
-                if (!patched.count(w[j])) e.push_back(w[j]);
-            e[0] = uint32_t(e.size()) << 16 | OpEntryPoint;
-            w = std::move(e);
+                if (!patched.count(w[j])) operands.push_back(w[j]);
+            w.clear();
+            emit(w, OpEntryPoint, {}, operands);
         } else if (n.op == OpDecorate && n.len >= 3 && patched.count(w[1])) {
             continue;  // Location, interpolation: Input/Output only
         } else if (n.op == OpVariable && patched.count(w[2]) && init.count(w[2])) {
-            w = {(5u << 16) | OpVariable, patched[w[2]], w[2], StoragePrivate, init[w[2]]};
+            const uint32_t var = w[2];
+            w.clear();
+            emit(w, OpVariable, {patched[var], var, StoragePrivate, init[var]});
         } else if ((n.op == OpAccessChain || n.op == OpInBoundsAccessChain) && n.len >= 4 && patched.count(w[3])) {
             auto p = ptr.find(w[1]);
             if (p == ptr.end() || !private_ptr.count(p->second.second)) return false;
@@ -460,18 +421,8 @@ bool default_unwritten_inputs(const std::vector<uint32_t>& in, uint32_t location
 // vertex shader may write only .xyz of a colour whose alpha the fragment shader multiplies by, and with alpha 0 every
 // fragment would fail the alpha test.
 bool zero_vertex_outputs(const std::vector<uint32_t>& in, std::vector<uint32_t>& out) {
-    enum : uint32_t {
-        OpEntryPointOp = 15, OpConstant = 43, OpConstantComposite = 44, OpConstantNull = 46, StorageOutput = 3,
-        ModelVertex = 0
-    };
-    if (in.size() < 5) return false;
     std::vector<Inst> insts;
-    for (size_t i = 5; i < in.size();) {
-        uint32_t len = in[i] >> 16;
-        if (!len || i + len > in.size()) return false;
-        insts.push_back({i, in[i] & 0xffff, len});
-        i += len;
-    }
+    if (!split(in, insts)) return false;
     std::map<uint32_t, uint32_t> location, pointee;  // variable -> Location; pointer type -> pointee type
     std::set<uint32_t> vec4f;                        // float vec4 types
     uint32_t f32 = 0;
@@ -479,7 +430,7 @@ bool zero_vertex_outputs(const std::vector<uint32_t>& in, std::vector<uint32_t>&
     bool vertex = false;
     for (const Inst& n : insts) {
         const uint32_t* w = &in[n.at];
-        if (n.op == OpEntryPointOp && n.len >= 3) vertex |= w[1] == ModelVertex;
+        if (n.op == OpEntryPoint && n.len >= 3) vertex |= w[1] == ModelVertex;
         else if (n.op == OpDecorate && n.len >= 4 && w[2] == DecorationLocation) location[w[1]] = w[3];
         else if (n.op == OpTypePointer && n.len == 4 && w[2] == StorageOutput) pointee[w[1]] = w[3];
         else if (n.op == OpTypeFloat && n.len == 3 && w[2] == 32) f32 = w[1];
@@ -500,14 +451,14 @@ bool zero_vertex_outputs(const std::vector<uint32_t>& in, std::vector<uint32_t>&
             if (vec4f.count(type)) {
                 if (!c0) {
                     c0 = bound++, c1 = bound++;
-                    out.insert(out.end(), {(4u << 16) | OpConstant, f32, c0, 0u});
-                    out.insert(out.end(), {(4u << 16) | OpConstant, f32, c1, 0x3f800000u});
+                    emit(out, OpConstant, {f32, c0, 0u});
+                    emit(out, OpConstant, {f32, c1, kFloatOne});
                 }
-                out.insert(out.end(), {(7u << 16) | OpConstantComposite, type, init, c0, c0, c0, c1});
+                emit(out, OpConstantComposite, {type, init, c0, c0, c0, c1});
             } else {
-                out.insert(out.end(), {(3u << 16) | OpConstantNull, type, init});
+                emit(out, OpConstantNull, {type, init});
             }
-            out.insert(out.end(), {(5u << 16) | OpVariable, w[1], w[2], StorageOutput, init});
+            emit(out, OpVariable, {w[1], w[2], StorageOutput, init});
             any = true;
             continue;
         }
@@ -524,23 +475,20 @@ bool zero_vertex_outputs(const std::vector<uint32_t>& in, std::vector<uint32_t>&
 // does not. Decorating every vertex shader's Position Invariant makes the two passes agree (experimental,
 // NX_INVARIANT=1 turns it on).
 bool make_position_invariant(const std::vector<uint32_t>& in, std::vector<uint32_t>& out) {
-    constexpr uint32_t OpMemberDecorate = 72, DecorationBuiltIn = 11, DecorationInvariant = 18, BuiltInPosition = 0;
-    if (in.size() < 5) return false;
+    std::vector<Inst> insts;
+    if (!split(in, insts)) return false;
     out.assign(in.begin(), in.begin() + 5);
     bool changed = false;
-    for (size_t i = 5; i < in.size();) {
-        uint32_t len = in[i] >> 16, op = in[i] & 0xffff;
-        if (!len || i + len > in.size()) return false;
-        out.insert(out.end(), in.begin() + i, in.begin() + i + len);
+    for (const auto& [i, op, len] : insts) {
         const uint32_t* w = &in[i];
+        out.insert(out.end(), w, w + len);
         if (op == OpDecorate && len == 4 && w[2] == DecorationBuiltIn && w[3] == BuiltInPosition) {
-            out.insert(out.end(), {(3u << 16) | OpDecorate, w[1], DecorationInvariant});
+            emit(out, OpDecorate, {w[1], DecorationInvariant});
             changed = true;
         } else if (op == OpMemberDecorate && len == 5 && w[3] == DecorationBuiltIn && w[4] == BuiltInPosition) {
-            out.insert(out.end(), {(4u << 16) | OpMemberDecorate, w[1], w[2], DecorationInvariant});
+            emit(out, OpMemberDecorate, {w[1], w[2], DecorationInvariant});
             changed = true;
         }
-        i += len;
     }
     return changed;
 }
@@ -551,13 +499,11 @@ bool make_position_invariant(const std::vector<uint32_t>& in, std::vector<uint32
 // prepass VS (which only outputs position) and a color pass VS (which computes normals, UVs, etc.).
 // Decorating vertex arithmetic with NoContraction (decoration 42) prevents divergent FMA contractions.
 bool add_no_contraction(const std::vector<uint32_t>& in, std::vector<uint32_t>& out) {
-    constexpr uint32_t OpDecorate = 71, DecorationNoContraction = 42;
-    if (in.size() < 5) return false;
+    std::vector<Inst> insts;
+    if (!split(in, insts)) return false;
     std::vector<uint32_t> targets;
     size_t insert_at = in.size();
-    for (size_t i = 5; i < in.size();) {
-        uint32_t len = in[i] >> 16, op = in[i] & 0xffff;
-        if (!len || i + len > in.size()) return false;
+    for (const auto& [i, op, len] : insts) {
         if (insert_at == in.size() && op >= 21 && op <= 32) {
             insert_at = i;
         }
@@ -579,12 +525,11 @@ bool add_no_contraction(const std::vector<uint32_t>& in, std::vector<uint32_t>& 
             default:
                 break;
         }
-        i += len;
     }
     if (targets.empty() || insert_at == in.size()) return false;
     out.assign(in.begin(), in.begin() + insert_at);
     for (uint32_t id : targets) {
-        out.insert(out.end(), {(3u << 16) | OpDecorate, id, DecorationNoContraction});
+        emit(out, OpDecorate, {id, DecorationNoContraction});
     }
     out.insert(out.end(), in.begin() + insert_at, in.end());
     return true;
@@ -595,37 +540,31 @@ bool add_no_contraction(const std::vector<uint32_t>& in, std::vector<uint32_t>& 
 // Vulkan lets a compiler assume finite values unless the shader asks for SignedZeroInfNanPreserve (SPV_KHR_float_controls).
 // NVIDIA's compiler preserves them anyway; Mesa ANV may fold them away (NX_FLOAT_CONTROLS=1 turns this on, 0 off).
 bool preserve_inf_nan(const std::vector<uint32_t>& in, std::vector<uint32_t>& out) {
-    constexpr uint32_t OpCapabilityOp = 17, OpExtensionOp = 10, OpEntryPointOp = 15, OpExecutionModeOp = 16;
     constexpr uint32_t CapSignedZeroInfNanPreserve = 4466, ModeSignedZeroInfNanPreserve = 4461;
-    if (in.size() < 5) return false;
+    std::vector<Inst> insts;
+    if (!split(in, insts)) return false;
     size_t after_cap = 0, after_ext = 0, after_mode = 0;
     uint32_t entry = 0;
-    for (size_t i = 5; i < in.size();) {
-        uint32_t len = in[i] >> 16, op = in[i] & 0xffff;
-        if (!len || i + len > in.size()) return false;
-        if (op == OpCapabilityOp) after_cap = i + len;
-        else if (op == OpExtensionOp) after_ext = i + len;
-        else if (op == OpEntryPointOp) { if (!entry) entry = in[i + 2]; after_mode = std::max(after_mode, i + len); }
-        else if (op == OpExecutionModeOp) after_mode = std::max(after_mode, i + len);
-        i += len;
+    for (const auto& [i, op, len] : insts) {
+        if (op == OpCapability) after_cap = i + len;
+        else if (op == OpExtension) after_ext = i + len;
+        else if (op == OpEntryPoint) { if (!entry) entry = in[i + 2]; after_mode = std::max(after_mode, i + len); }
+        else if (op == OpExecutionMode) after_mode = std::max(after_mode, i + len);
     }
     if (!entry || !after_cap || !after_mode) return false;
     if (!after_ext) after_ext = after_cap;  // extensions follow the capabilities
-    // "SPV_KHR_float_controls" as a literal string: 22 characters and a nul, 6 words.
-    const char name[] = "SPV_KHR_float_controls";
-    std::vector<uint32_t> ext((sizeof name + 3) / 4, 0);
-    std::memcpy(ext.data(), name, sizeof name);
-    ext.insert(ext.begin(), (uint32_t(ext.size() + 1) << 16) | OpExtensionOp);
-    const std::vector<uint32_t> cap = {(2u << 16) | OpCapabilityOp, CapSignedZeroInfNanPreserve};
-    const std::vector<uint32_t> mode = {(4u << 16) | OpExecutionModeOp, entry, ModeSignedZeroInfNanPreserve, 32};
+    Words cap, ext, mode;
+    emit(cap, OpCapability, {CapSignedZeroInfNanPreserve});
+    emit(ext, OpExtension, {}, string_words("SPV_KHR_float_controls"));
+    emit(mode, OpExecutionMode, {entry, ModeSignedZeroInfNanPreserve, 32});
     // The three insertion points in file order: capabilities, extensions, execution modes.
     size_t p[3] = {after_cap, std::max(after_ext, after_cap), after_mode};
     out.assign(in.begin(), in.begin() + long(p[0]));
-    out.insert(out.end(), cap.begin(), cap.end());
+    append(out, cap);
     out.insert(out.end(), in.begin() + long(p[0]), in.begin() + long(p[1]));
-    out.insert(out.end(), ext.begin(), ext.end());
+    append(out, ext);
     out.insert(out.end(), in.begin() + long(p[1]), in.begin() + long(p[2]));
-    out.insert(out.end(), mode.begin(), mode.end());
+    append(out, mode);
     out.insert(out.end(), in.begin() + long(p[2]), in.end());
     return true;
 }
@@ -681,13 +620,11 @@ std::vector<uint32_t> patched_spirv(const ShaderInfo* s, const uint8_t* kinds, u
 // running on wet sand, the shovel on a rock). True for such a shader: only colour output 0, its x, y, z stored as those
 // constants and nothing else.
 bool writes_depth_pass_yellow(const std::vector<uint32_t>& in) {
-    enum : uint32_t { OpConstant = 43, StorageOutput = 3, OpStore = 62 };
-    if (in.size() < 5) return false;
+    std::vector<Inst> insts;
+    if (!split(in, insts)) return false;
     std::map<uint32_t, uint32_t> constant, location, chain_component;  // id -> value bits, Location, component
     std::map<uint32_t, uint32_t> outputs;                               // output variable -> Location
-    for (size_t i = 5; i < in.size();) {
-        uint32_t len = in[i] >> 16, op = in[i] & 0xffff;
-        if (!len || i + len > in.size()) return false;
+    for (const auto& [i, op, len] : insts) {
         const uint32_t* w = &in[i];
         if (op == OpConstant && len == 4) constant[w[2]] = w[3];
         else if (op == OpDecorate && len == 4 && w[2] == DecorationLocation) location[w[1]] = w[3];
@@ -697,14 +634,13 @@ bool writes_depth_pass_yellow(const std::vector<uint32_t>& in) {
             if (outputs[w[3]] != 0 || !constant.count(w[4])) return false;
             chain_component[w[2]] = constant[w[4]];
         }
-        i += len;
     }
     if (outputs.size() != 1 || outputs.begin()->second != 0) return false;
-    const uint32_t want[3] = {0x3f800000, 0x3f800000, 0};  // 1.0, 1.0, 0.0
+    const uint32_t want[3] = {kFloatOne, kFloatOne, 0};
     uint32_t seen = 0;
-    for (size_t i = 5; i < in.size(); i += in[i] >> 16) {
+    for (const auto& [i, op, len] : insts) {
         const uint32_t* w = &in[i];
-        if ((w[0] & 0xffff) != OpStore || (w[0] >> 16) < 3) continue;
+        if (op != OpStore || len < 3) continue;
         if (outputs.count(w[1])) return false;  // the whole vector at once
         auto c = chain_component.find(w[1]);
         if (c == chain_component.end() || c->second >= 3) continue;
@@ -721,19 +657,10 @@ bool writes_depth_pass_yellow(const std::vector<uint32_t>& in) {
 // block with zeros up to this instead of 4 KB (reads past the data return 0 on Maxwell; Metal reads what follows),
 // which saves most of the padding copied per frame.
 void uniform_read_extents(const std::vector<uint32_t>& in, uint32_t (&extent)[64]) {
-    enum : uint32_t {
-        OpConstant = 43, OpTypeArray = 28, OpTypeStruct = 30, DecorationBinding = 33, DecorationDescriptorSet = 34,
-        DecorationArrayStride = 6, StorageUniform = 2,
-    };
     std::fill(std::begin(extent), std::end(extent), 0u);
     if (in.size() < 5) return;
     std::vector<Inst> insts;
-    for (size_t i = 5; i < in.size();) {
-        uint32_t len = in[i] >> 16;
-        if (!len || i + len > in.size()) return;
-        insts.push_back({i, in[i] & 0xffff, len});
-        i += len;
-    }
+    if (!split(in, insts)) return;
     // Per id below the header's bound (see clamp_uniform_indices). ~0u: none.
     const uint32_t ids = in[3];
     auto id = [ids](uint32_t v) { return v < ids; };
@@ -820,19 +747,18 @@ uint64_t written_storage_bindings(const ShaderInfo* s) {
     std::lock_guard lk(lock);
     if (auto it = cache.find(s); it != cache.end()) return it->second;
     const std::vector<uint32_t>& in = s->spirv;
+    std::vector<Inst> insts;
+    split(in, insts);  // a cut module: what it has before the cut
     // Per id below the header's bound (see clamp_uniform_indices).
     const uint32_t ids = in.size() >= 5 ? in[3] : 0;
     auto id = [ids](uint32_t v) { return v < ids; };
     std::vector<uint32_t> binding(ids, ~0u), base(ids);  // variable -> binding; pointer -> its variable (0: none)
-    for (size_t i = 5; i < in.size();) {
-        uint32_t len = in[i] >> 16, op = in[i] & 0xffff;
-        if (!len || i + len > in.size()) break;
+    for (const auto& [i, op, len] : insts) {
         const uint32_t* w = &in[i];
-        if (op == 71 && len >= 4 && w[2] == 33 && id(w[1])) binding[w[1]] = w[3];  // OpDecorate Binding
-        if (op == 59 && len >= 4 && id(w[2])) base[w[2]] = w[2];                    // OpVariable
-        if ((op == 65 || op == 66 || op == 67) && len >= 4 && id(w[2]) && id(w[3]) && base[w[3]])
+        if (op == OpDecorate && len >= 4 && w[2] == DecorationBinding && id(w[1])) binding[w[1]] = w[3];
+        if (op == OpVariable && len >= 4 && id(w[2])) base[w[2]] = w[2];
+        if (op >= OpAccessChain && op <= OpPtrAccessChain && len >= 4 && id(w[2]) && id(w[3]) && base[w[3]])
             base[w[2]] = base[w[3]];
-        i += len;
     }
     uint64_t mask = 0;
     auto mark = [&](uint32_t ptr) {
@@ -840,14 +766,10 @@ uint64_t written_storage_bindings(const ShaderInfo* s) {
         if (!var) mask = ~0ull;  // a pointer not traced to a variable: assume every binding is written
         else if (binding[var] < 64) mask |= 1ull << binding[var];
     };
-    for (size_t i = 5; i < in.size();) {
-        uint32_t len = in[i] >> 16, op = in[i] & 0xffff;
-        if (!len || i + len > in.size()) break;
+    for (const auto& [i, op, len] : insts) {
         const uint32_t* w = &in[i];
-        if ((op == 62 || op == 63 || op == 228) && len >= 3) mark(w[1]);  // OpStore, OpCopyMemory, OpAtomicStore
-        else if (((op >= 229 && op <= 242) || op == 5614 || op == 5615 || op == 6035) && len >= 4)
-            mark(w[3]);  // read-modify-write atomics (float ones too)
-        i += len;
+        if ((op == OpStore || op == OpCopyMemory || op == OpAtomicStore) && len >= 3) mark(w[1]);
+        else if (changes_atomically(op) && len >= 4) mark(w[3]);
     }
     return cache[s] = mask;
 }

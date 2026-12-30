@@ -3,23 +3,18 @@
 // black pixel looks up its colour-grading LUT at NaN: on the Switch the LUT's first texel (black), on the Mac its last
 // (white). Before each sample a float coordinate is replaced by select(isnan(c), 0, c), unless the shader translator has
 // done so already. NX_NAN_COORDS=0: off.
+#include <algorithm>
 #include <cstdlib>
 #include <map>
 
+#include "nvn/shaders/spirv_edit.h"
 #include "nvn/vk/nvn_pipeline.h"
 
 namespace nx::nvn {
 
-namespace {
+using namespace spv;
 
-enum : uint32_t {
-    OpExtInst = 12, OpTypeBool = 20, OpTypeFloat = 22, OpTypeVector = 23, OpConstant = 43, OpConstantComposite = 44,
-    OpConstantNull = 46, OpFunction = 54,
-    OpLoad = 61, OpVectorShuffle = 79, OpCompositeConstruct = 80, OpCompositeExtract = 81,
-    OpImageSampleImplicitLod = 87, OpImageSampleProjDrefExplicitLod = 94, OpImageGather = 96, OpImageDrefGather = 97,
-    OpConvertSToF = 111, OpConvertUToF = 112, OpBitcast = 124, OpFNegate = 127, OpFAdd = 129, OpFSub = 131,
-    OpFMul = 133, OpFDiv = 136, OpVectorTimesScalar = 142, OpDot = 148, OpIsNan = 156, OpSelect = 169, OpPhi = 245,
-};
+namespace {
 
 bool samples(uint32_t op) {
     return (op >= OpImageSampleImplicitLod && op <= OpImageSampleProjDrefExplicitLod) || op == OpImageGather ||
@@ -29,21 +24,8 @@ bool samples(uint32_t op) {
 }  // namespace
 
 bool patch_nan_coords(const std::vector<uint32_t>& in, std::vector<uint32_t>& out) {
-    if (in.size() < 5) return false;
-    struct Inst {
-        size_t at;
-        uint32_t op, len;
-    };
     std::vector<Inst> insts;
-    bool any = false;
-    for (size_t i = 5; i < in.size();) {
-        uint32_t len = in[i] >> 16, op = in[i] & 0xffff;
-        if (!len || i + len > in.size()) return false;
-        any |= samples(op);
-        insts.push_back({i, op, len});
-        i += len;
-    }
-    if (!any) return false;
+    if (!split(in, insts) || std::ranges::none_of(insts, [](const Inst& n) { return samples(n.op); })) return false;
     uint32_t bound = in[3], f32 = 0, boolean = 0;
     std::map<uint32_t, uint32_t> float_vectors;  // float vector type -> components
     std::map<uint32_t, uint32_t> bool_vectors;   // components -> bool vector type
@@ -91,15 +73,15 @@ bool patch_nan_coords(const std::vector<uint32_t>& in, std::vector<uint32_t>& ou
     auto bool_of = [&](uint32_t type) -> uint32_t {
         uint32_t count = type == f32 ? 1 : float_vectors.count(type) ? float_vectors[type] : 0;
         if (!count) return 0;
-        if (!boolean) boolean = bound++, globals.insert(globals.end(), {(2u << 16) | OpTypeBool, boolean});
+        if (!boolean) boolean = bound++, emit(globals, OpTypeBool, {boolean});
         if (count == 1) return boolean;
         uint32_t& v = bool_vectors[count];
-        if (!v) v = bound++, globals.insert(globals.end(), {(4u << 16) | OpTypeVector, v, boolean, count});
+        if (!v) v = bound++, emit(globals, OpTypeVector, {v, boolean, count});
         return v;
     };
     auto null_of = [&](uint32_t type) {
         uint32_t& z = nulls[type];
-        if (!z) z = bound++, globals.insert(globals.end(), {(3u << 16) | OpConstantNull, type, z});
+        if (!z) z = bound++, emit(globals, OpConstantNull, {type, z});
         return z;
     };
 
@@ -114,8 +96,8 @@ bool patch_nan_coords(const std::vector<uint32_t>& in, std::vector<uint32_t>& ou
             const uint32_t type = value_type[w[4]], b = type ? bool_of(type) : 0;
             if (b) {
                 uint32_t isnan = bound++, fixed = bound++;
-                body.insert(body.end(), {(4u << 16) | OpIsNan, b, isnan, w[4]});
-                body.insert(body.end(), {(6u << 16) | OpSelect, type, fixed, isnan, null_of(type), w[4]});
+                emit(body, OpIsNan, {b, isnan, w[4]});
+                emit(body, OpSelect, {type, fixed, isnan, null_of(type), w[4]});
                 size_t at = body.size();
                 body.insert(body.end(), w, w + n.len);
                 body[at + 4] = fixed;
@@ -127,8 +109,8 @@ bool patch_nan_coords(const std::vector<uint32_t>& in, std::vector<uint32_t>& ou
     }
     if (!patched) return false;
     out.assign(in.begin(), in.begin() + first_function);
-    out.insert(out.end(), globals.begin(), globals.end());
-    out.insert(out.end(), body.begin(), body.end());
+    append(out, globals);
+    append(out, body);
     out[3] = bound;
     return true;
 }
