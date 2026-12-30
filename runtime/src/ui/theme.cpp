@@ -549,6 +549,17 @@ ThemeFonts theme_build_fonts(float scale, const std::string& user_font) {
         // A phone's CJK face is often simplified Chinese only (Noto Sans SC, MiSans, HarmonyOS Sans): it draws 中 but
         // lacks Hangul, kana and traditional characters. The embedded subset fills those holes. MergeMode keeps the
         // system glyph where both have one.
+#if defined(_WIN32)
+        // Names typed in the game (islands, players) can use any Hangul syllable, more than the embedded subset has.
+        // Malgun Gothic ships with Windows and fills those holes; the faces merged above keep their own glyphs.
+        std::error_code ko_ec;
+        if (cjk && lang == "ko" && std::filesystem::exists("C:\\Windows\\Fonts\\malgunbd.ttf", ko_ec)) {
+            ImFontConfig m;
+            m.MergeMode = true;
+            m.OversampleH = 1;
+            io.Fonts->AddFontFromFileTTF("C:\\Windows\\Fonts\\malgunbd.ttf", px, &m, cjk_ranges.Data);
+        }
+#endif
         merge_embedded();
         return f;
     };
