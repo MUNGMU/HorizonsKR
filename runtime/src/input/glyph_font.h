@@ -19,7 +19,7 @@ namespace nx {
 struct KeyName {
     std::string shown, us;
 };
-// In platform_sdl.cpp's kKeyNames order: move up/down/left/right, camera up/down/left/right, A B X Y L R ZL ZR + -,
+// In kKeyNames order (pad_keys.h): move up/down/left/right, camera up/down/left/right, A B X Y L R ZL ZR + -,
 // d-pad up/down/left/right.
 using KeyNames = std::array<KeyName, 22>;
 

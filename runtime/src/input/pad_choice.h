@@ -1,4 +1,4 @@
-// Which controller holds each player on Windows (platform_sdl.cpp). No SDL calls here: tests/input/pad_choice_test.cpp.
+// Which controller holds each player (platform_sdl.cpp). No SDL calls here: tests/input/pad_choice_test.cpp.
 #pragma once
 #include <algorithm>
 #include <cstdint>
@@ -6,7 +6,7 @@
 
 namespace nx::plat {
 
-// Controllers join as on Linux and macOS: the first to press a button becomes player 1, the next player 2, and each
+// Controllers join as on the console: the first to press a button becomes player 1, the next player 2, and each
 // keeps its player while it stays connected. The press that joins is kept from the game until it is released.
 //
 // - Buttons already down when a controller connects do not count until they are pressed again.

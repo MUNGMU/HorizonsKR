@@ -1,5 +1,6 @@
-// What the runtime needs from the host OS. platform_mac.cpp, platform_linux.cpp, platform_android.cpp and, on Windows,
-// platform_win.cpp with platform_sdl.cpp implement it.
+// What the runtime needs from the host OS: platform_win.cpp, platform_linux.cpp, platform_mac.cpp (iOS too) and
+// platform_android.cpp implement it, with what they share in platform_sdl.cpp (all but Android) and platform_posix.cpp
+// (all but Windows).
 #pragma once
 
 #include <cstddef>
@@ -173,8 +174,8 @@ struct PadState {
     int32_t lx = 0, ly = 0, rx = 0, ry = 0;
 };
 void read_pad(PadState& p);  // player 1
-// Players 2.. (index 1..kMaxPlayers-1): one more controller each (platform_mac.cpp, platform_linux.cpp,
-// platform_sdl.cpp). false while that player has none, and on Android, which drives player 1 only.
+// Players 2.. (index 1..kMaxPlayers-1): one more controller each (platform_sdl.cpp).
+// false while that player has none, and on Android, which drives player 1 only.
 constexpr int kMaxPlayers = 4;
 bool read_player_pad(int index, PadState& p);
 void rumble(float low_freq, float high_freq, uint32_t duration_ms, int player = 0);  // player 0: player 1

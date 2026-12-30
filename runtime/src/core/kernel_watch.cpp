@@ -34,6 +34,14 @@ void backtrace(CPU& c) {
     }
 }
 
+void log_guest(CPU& c) {
+    log("  guest lr %s  sp %llx  tpidr %llx  tpidrro %llx", describe(c.x[30]).c_str(), (unsigned long long)c.x[31],
+        (unsigned long long)c.tpidr, (unsigned long long)c.tpidrro);
+    for (int k = 0; k < 32; k += 4)
+        log("  x%-2d %016llx %016llx %016llx %016llx", k, (unsigned long long)c.x[k], (unsigned long long)c.x[k + 1],
+            (unsigned long long)c.x[k + 2], (unsigned long long)c.x[k + 3]);
+    backtrace(c);
+}
 
 // ---- hang report: when frames stop for a while, log what every guest thread is doing --------------------------
 

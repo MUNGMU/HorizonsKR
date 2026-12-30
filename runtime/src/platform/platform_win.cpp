@@ -1,9 +1,6 @@
 // Windows host (x86-64): memory (VirtualAlloc at fixed addresses), Win32 threads, high-resolution sleeps, files with
 // UTF-8 paths, the crash handler, hardware watchpoints (NX_WATCH) and main(). The window, input (every controller SDL
-// knows), audio, the settings screen and the event loop are platform_sdl.cpp's.
-//
-// main() starts the game (nx::boot) on its own thread with a 64 MiB stack and then
-// runs the SDL event loop.
+// knows), audio, the settings screen, the game's thread and the event loop are platform_sdl.cpp's.
 #include <algorithm>
 #include <atomic>
 #include <cctype>
@@ -30,10 +27,6 @@
 #include "platform/platform.h"
 #include "platform/platform_sdl.h"
 #include "util/files.h"
-
-namespace nx {
-void boot();
-}  // namespace nx
 
 namespace nx::plat {
 
@@ -224,22 +217,6 @@ bool make_dirs(const std::string& path) {
     return !ec;
 }
 
-void log_line(const char* line) { std::fprintf(stderr, "%s\n", line); }
-
-std::string data_root() {
-    const char* r = std::getenv("NX_DATA_ROOT");
-    return r ? r : "private/acnh";
-}
-
-std::string device_locale() { return ""; }
-
-std::string setting(const std::string& key) {
-    std::string env = "NX_";
-    for (char ch : key) env += char(std::toupper(static_cast<unsigned char>(ch)));
-    const char* v = std::getenv(env.c_str());
-    return v ? v : "";
-}
-
 }  // namespace nx::plat
 
 // ---- crash handler, watchpoints, entry --------------------------------------------------------------------------
@@ -259,23 +236,13 @@ void arm_watch(HANDLE thread) {
     SetThreadContext(thread, &ctx);
 }
 
-void dump_guest(nx::CPU& c) {
-    using namespace nx;
-    log("  guest lr %s  sp %llx  tpidr %llx  tpidrro %llx", describe(c.x[30]).c_str(), (unsigned long long)c.x[31],
-        (unsigned long long)c.tpidr, (unsigned long long)c.tpidrro);
-    for (int k = 0; k < 32; k += 4)
-        log("  x%-2d %016llx %016llx %016llx %016llx", k, (unsigned long long)c.x[k], (unsigned long long)c.x[k + 1],
-            (unsigned long long)c.x[k + 2], (unsigned long long)c.x[k + 3]);
-    backtrace(c);
-}
-
 uint64_t exe_va(void* p) { return uint64_t(p) - uint64_t(GetModuleHandleW(nullptr)) + 0x140000000ull; }
 
 LONG WINAPI watch_handler(EXCEPTION_POINTERS* e) {
     if (e->ExceptionRecord->ExceptionCode != EXCEPTION_SINGLE_STEP || !g_watch) return EXCEPTION_CONTINUE_SEARCH;
     nx::log("WATCH: %llx written (now %llx) at %s.exe+%llx (tools/profile/symbolize.py)", (unsigned long long)g_watch,
             (unsigned long long)nx::ld<uint64_t>(g_watch), nx::game::kInfo.id, (unsigned long long)exe_va(e->ExceptionRecord->ExceptionAddress));
-    dump_guest(nx::current_cpu());
+    nx::log_guest(nx::current_cpu());
     static int hits = 0;
     if (++hits >= 30) e->ContextRecord->Dr7 = 0;
     return EXCEPTION_CONTINUE_EXECUTION;
@@ -323,7 +290,7 @@ LONG WINAPI crash_handler(EXCEPTION_POINTERS* e) {
     nx::log("CRASH: exception %08lx at %s (tools/profile/symbolize.py for the exe), data address %llx", r->ExceptionCode,
             host_where(uint64_t(r->ExceptionAddress)).c_str(), (unsigned long long)info);
     host_backtrace(*e->ContextRecord);
-    dump_guest(nx::current_cpu());
+    nx::log_guest(nx::current_cpu());
     nx::log_recent_files();
     std::fflush(nullptr);
     return EXCEPTION_EXECUTE_HANDLER;
@@ -355,18 +322,6 @@ void tune_process() {
     SetProcessInformation(GetCurrentProcess(), ProcessPowerThrottling, &pt, sizeof pt);
 }
 
-void game_thread() {
-    nx::plat::set_thread_name("game");
-    if (g_watch) arm_watch(GetCurrentThread());
-    try {
-        nx::boot();
-    } catch (const nx::LongJmp& j) {
-        nx::fatal("longjmp to buffer %llx with no setjmp frame", (unsigned long long)j.buf);
-    } catch (const std::exception& e) {
-        nx::fatal("host exception: %s", e.what());
-    }
-}
-
 }  // namespace
 
 int main() {
@@ -387,21 +342,9 @@ int main() {
     std::string cls = std::string(nx::game::kInfo.title) + "Recomp";
     SDL_RegisterApp(cls.c_str(), 0, nullptr);
     if (!nx::plat::sdl_start()) return 1;
-
-    nx::plat::start_memory_guard();  // before anything can grow: a leak must never freeze the machine (memguard_win.cpp)
-#ifdef NX_GAME_DYNAMIC
-    if (!nx::plat::load_game_or_explain()) return 1;  // game_folder.cpp
-#endif
-
-    // The game on its own thread, with a big stack (recompiled calls nest deeply); the main thread keeps the event
-    // loop.
-    nx::plat::start_thread([](void*) {
-        if (std::getenv("NX_BUILD_PIPELINES")) nx::plat::exit_process(nx::pipeline_builder_main());
-        game_thread();
-        nx::plat::exit_process(0);
-    }, nullptr, 64ull << 20);
-
-    nx::plat::sdl_main_loop();
+    return nx::plat::sdl_run_game([] {
+        if (g_watch) arm_watch(GetCurrentThread());
+    });
 }
 
 namespace nx {

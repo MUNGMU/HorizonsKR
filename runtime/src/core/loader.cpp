@@ -396,7 +396,7 @@ std::string describe(uint64_t addr) {
     return buf;
 }
 
-void backtrace(CPU& c);
+void log_guest(CPU& c);
 
 // Indirect calls (every blr of the game) look the target up here: the modules' text ranges in a small flat array.
 // Each module's functions are sorted by offset; `block[off / 64]` is the index of the first function at or after
@@ -555,11 +555,7 @@ void write_call_counts() {
         if (off < m.text_size) [[likely]] {
             Fn fn = fast_lookup(m, off);
             if (!fn) [[unlikely]] {
-                for (int k = 0; k < 31; k += 4)
-                    log("  x%-2d %016llx %016llx %016llx %016llx", k, (unsigned long long)c.x[k],
-                        (unsigned long long)c.x[k + 1], (unsigned long long)c.x[k + 2],
-                        (unsigned long long)(k + 3 < 31 ? c.x[k + 3] : c.x[31]));
-                backtrace(c);
+                log_guest(c);
                 fatal("call into the middle of a function: %s (lr %s)", describe(t).c_str(), describe(c.x[30]).c_str());
             }
             uint64_t rel = t - g_cache_base;
@@ -595,10 +591,7 @@ NX_GAME_API void trace_sp(CPU& c, uint64_t pc) {
 }
 
 [[noreturn]] NX_GAME_API void unimpl(CPU& c, uint64_t pc, const char* what) {
-    for (int k = 0; k < 31; k += 4)
-        log("  x%-2d %016llx %016llx %016llx %016llx", k, (unsigned long long)c.x[k], (unsigned long long)c.x[k + 1],
-            (unsigned long long)c.x[k + 2], (unsigned long long)(k + 3 < 32 ? c.x[k + 3] : 0));
-    backtrace(c);
+    log_guest(c);
     fatal("unimplemented instruction at %s: %s (lr %s)", describe(pc).c_str(), what, describe(c.x[30]).c_str());
 }
 

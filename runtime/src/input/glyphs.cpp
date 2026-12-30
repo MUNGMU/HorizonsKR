@@ -24,6 +24,7 @@
 #include "core/config.h"
 #include "input/glyph_font.h"
 #include "input/glyphs.h"
+#include "input/pad_keys.h"
 #include "platform/platform.h"
 #include "ui/ui.h"
 #include "util/files.h"
@@ -33,15 +34,6 @@ namespace fs = std::filesystem;
 namespace nx {
 
 namespace {
-
-// The bindings and their defaults, in kKeyNames order (platform_sdl.cpp, platform_linux.cpp, platform_mac.cpp).
-const char* const kBindings[22][2] = {
-    {"move_up", "W"},     {"move_down", "S"},  {"move_left", "A"},  {"move_right", "D"},  {"cam_up", "I"},
-    {"cam_down", "K"},    {"cam_left", "J"},   {"cam_right", "L"},  {"a", "Space"},       {"b", "Left Shift"},
-    {"x", "X"},           {"y", "F"},          {"l", "Q"},          {"r", "E"},           {"zl", "Z"},
-    {"zr", "C"},          {"plus", "Return"},  {"minus", "Escape"}, {"dpad_up", "Up"},    {"dpad_down", "Down"},
-    {"dpad_left", "Left"}, {"dpad_right", "Right"},
-};
 
 struct Want {
     std::string style, layout;
@@ -78,8 +70,8 @@ Want wanted() {
 #if !defined(__ANDROID__)
     if (w.style == "keyboard")
         for (int i = 0; i < 22; i++) {
-            std::string us = config_get(std::string("input.key.") + kBindings[i][0], kBindings[i][1]);
-            if (us.empty()) us = kBindings[i][1];  // as the platforms read it
+            std::string us = config_get(std::string("input.key.") + plat::kKeyNames[i][0], plat::kKeyNames[i][1]);
+            if (us.empty()) us = plat::kKeyNames[i][1];  // as the platforms read it
             w.keys[i] = {ui::ui_key_label(us), us};
         }
 #endif

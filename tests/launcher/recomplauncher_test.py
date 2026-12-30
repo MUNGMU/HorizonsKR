@@ -85,8 +85,10 @@ pages = text("launcher/pages.cpp")
 check('SDL_getenv("NX_DATA_ROOT"); updated_elsewhere()' in pages and 'getenv("RECOMPLAUNCHER")' in text("launcher/desktop.cpp"),
       "the launcher plays RecompLauncher's folder")
 check('"NX_DATA_ROOT", b.data.c_str()' in text("launcher/pipeline.cpp"), "the launcher passes the folder on")
+check('getenv("NX_DATA_ROOT")' in text("runtime/src/platform/platform_sdl.cpp"), "the player reads NX_DATA_ROOT")
 for system in ("linux", "mac", "win"):
-    check('getenv("NX_DATA_ROOT")' in text(f"runtime/src/platform/platform_{system}.cpp"), f"{system} reads NX_DATA_ROOT")
+    check(any(f"platform_{system}.cpp" in line and "platform_sdl.cpp" in line for line in text("CMakeLists.txt").splitlines()),
+          f"{system}'s player has platform_sdl.cpp")
 check(m["prepare"]["args"] == ["{input:game}", "--update={input:update}", "--dlc={input:dlc}", "--prod-keys={input:prod}",
                                "--title-keys={input:title}", "--out", "{data}/game", "--progress"], "prepare")
 check(m["prepare"]["keeps_copy"] and m["folders"]["game"] == [{"path": "{data}/game"}], "prepared again from itself")

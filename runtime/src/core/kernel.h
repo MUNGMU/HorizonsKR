@@ -116,7 +116,9 @@ std::shared_ptr<KObject> handle_get(uint32_t h);
 void handle_close(uint32_t h);
 void notify_all();
 KThread* self_thread();
+void run_game();  // main.cpp: boot() and the game, on the thread the platform's entry point made for it
 void backtrace(CPU& c);
+void log_guest(CPU& c);  // its registers, then backtrace
 bool vm_readable(uint64_t addr, uint64_t size);  // memory.cpp: wholly in mapped guest memory with read access
 uint64_t heap_size();  // svcSetHeapSize's current size
 

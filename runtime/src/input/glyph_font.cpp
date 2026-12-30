@@ -693,7 +693,7 @@ constexpr size_t kMaxClusterLabel = 1;  // on the small keys of a stick or the d
 // font also has CJK, whose most complex characters would make every key's room in the font ten times larger.
 constexpr char32_t kLabelEnd = 0x530;
 
-// KeyNames indices (kKeyNames order in platform_sdl.cpp).
+// KeyNames indices (kKeyNames order, pad_keys.h).
 enum Key : int {
     kMoveUp, kMoveDown, kMoveLeft, kMoveRight, kCamUp, kCamDown, kCamLeft, kCamRight,
     kKeyA, kKeyB, kKeyX, kKeyY, kKeyL, kKeyR, kKeyZL, kKeyZR, kKeyPlus, kKeyMinus,

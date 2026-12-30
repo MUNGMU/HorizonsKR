@@ -584,7 +584,7 @@ endif()
 if(ANDROID)
     # NativeActivity app: libacnh.so, entry android_main (android_native_app_glue).
     set(GLUE "${ANDROID_NDK}/sources/android/native_app_glue")
-    add_library(acnh SHARED ${NX_RUNTIME_SOURCES} runtime/src/platform/platform_android.cpp runtime/src/nfc/amiibo_import.cpp
+    add_library(acnh SHARED ${NX_RUNTIME_SOURCES} runtime/src/platform/platform_android.cpp runtime/src/platform/platform_posix.cpp runtime/src/nfc/amiibo_import.cpp
         runtime/src/platform/platform_android_input.cpp runtime/src/platform/platform_android_audio.cpp runtime/src/platform/memguard_android.cpp
         runtime/src/platform/platform_android_rumble.cpp runtime/src/platform/android_java.cpp runtime/src/input/touch_fingers.cpp
         "${GLUE}/android_native_app_glue.c")
@@ -643,7 +643,7 @@ elseif(APPLE)
     # (brew install sdl3 vulkan-headers vulkan-loader molten-vk).
     find_package(SDL3 REQUIRED CONFIG)
     find_path(NX_VULKAN_INCLUDE vulkan/vulkan.h HINTS /opt/homebrew/include /usr/local/include)
-    add_executable(acnh ${NX_RUNTIME_SOURCES} runtime/src/platform/platform_mac.cpp runtime/src/platform/memguard.cpp runtime/src/platform/memguard_mac.cpp runtime/src/diag/cpu_profile.cpp
+    add_executable(acnh ${NX_RUNTIME_SOURCES} runtime/src/platform/platform_mac.cpp runtime/src/platform/platform_posix.cpp runtime/src/platform/platform_sdl.cpp runtime/src/platform/memguard.cpp runtime/src/platform/memguard_mac.cpp runtime/src/diag/cpu_profile.cpp
                    runtime/src/platform/app_icon.cpp)
     target_include_directories(acnh PRIVATE runtime/include runtime/src "${NX_GAME_DIR}" "${NX_VULKAN_INCLUDE}")
     target_link_libraries(acnh PRIVATE SDL3::SDL3)
@@ -728,7 +728,7 @@ elseif(UNIX)
     find_package(SDL3 REQUIRED CONFIG)
     find_package(Threads REQUIRED)
     find_path(NX_VULKAN_INCLUDE vulkan/vulkan.h HINTS "${NX_VULKAN_SDK}/include" /usr/include /usr/local/include)
-    add_executable(acnh ${NX_RUNTIME_SOURCES} runtime/src/platform/platform_linux.cpp runtime/src/platform/memguard.cpp runtime/src/platform/memguard_linux.cpp runtime/src/diag/cpu_profile.cpp
+    add_executable(acnh ${NX_RUNTIME_SOURCES} runtime/src/platform/platform_linux.cpp runtime/src/platform/platform_posix.cpp runtime/src/platform/platform_sdl.cpp runtime/src/platform/memguard.cpp runtime/src/platform/memguard_linux.cpp runtime/src/diag/cpu_profile.cpp
                    runtime/src/platform/app_icon.cpp)
     target_include_directories(acnh PRIVATE runtime/include runtime/src "${NX_GAME_DIR}" "${NX_VULKAN_INCLUDE}")
     target_link_libraries(acnh PRIVATE SDL3::SDL3 Threads::Threads ${CMAKE_DL_LIBS})
@@ -934,7 +934,7 @@ endif()
 # Only on the files that show it, so a new commit recompiles those alone (CI's compiler cache, build.yml); config.cpp
 # is config_test's too, which has its own.
 set_property(SOURCE runtime/src/core/config.cpp runtime/src/diag/bug_report.cpp runtime/src/ui/settings.cpp
-             runtime/src/platform/platform_sdl.cpp runtime/src/platform/platform_linux.cpp runtime/src/platform/platform_mac.cpp APPEND PROPERTY
+             runtime/src/platform/platform_sdl.cpp APPEND PROPERTY
              COMPILE_DEFINITIONS $<$<STREQUAL:$<TARGET_PROPERTY:NAME>,acnh>:NX_VERSION_STRING="${NX_GIT_DESCRIBE}">)
 
 if(WIN32)

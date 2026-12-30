@@ -1,7 +1,7 @@
 // Boot: map and link the recompiled modules (what rtld does), create the main thread and enter
 // nn::init::Start(main thread handle, main module base, init, fini) like rtld's _start.
 // The platform's entry point (platform_win.cpp, platform_mac.cpp, platform_linux.cpp, platform_android.cpp) calls
-// nx::boot().
+// nx::run_game().
 #include <algorithm>
 #include <cstdio>
 #include <cstdlib>
@@ -214,7 +214,7 @@ NX_HLE("__process_return", process_return);
 
 // ---- boot -----------------------------------------------------------------------------------------------------
 
-void boot() {
+static void boot() {
     if (const char* t = std::getenv("NX_TRACE")) g_trace = *t == '1';
     if (plat::setting("trace") == "1") g_trace = true;
     memory_init();
@@ -259,6 +259,16 @@ void boot() {
     log("entering nn::init::Start at %s", describe(start).c_str());
     call(c, start);
     log("returned from nn::init::Start");
+}
+
+void run_game() {
+    try {
+        boot();
+    } catch (const LongJmp& j) {
+        fatal("longjmp to buffer %llx with no setjmp frame", (unsigned long long)j.buf);
+    } catch (const std::exception& e) {
+        fatal("host exception: %s", e.what());
+    }
 }
 
 }  // namespace nx

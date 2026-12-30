@@ -1,7 +1,7 @@
-// The SDL3 half of the PC hosts (Linux, Windows): the game window with an SDL-made Vulkan surface, every gamepad SDL
+// The SDL3 half of the Windows, Linux, macOS and iOS hosts: the game window with its Vulkan surface, every gamepad SDL
 // knows + keyboard + mouse, SDL3 audio, the settings screen's hooks (fullscreen, volume, controller, pickers) and the
-// main thread's event loop. platform_win.cpp adds memory, threads, time, files, the crash
-// handler and main(), which calls sdl_start() and then sdl_main_loop() (platform_sdl.h).
+// main thread's event loop. platform_win.cpp, platform_linux.cpp and platform_mac.cpp add memory, threads, time, files,
+// the crash handler and main(), which calls sdl_start() and then sdl_run_game() (platform_sdl.h).
 //
 // Anything that touches the window (creating it, its Vulkan surface) is done on the main thread; the game's threads
 // ask for it and wait. Input is sampled on the main thread into a snapshot read_pad() copies.
@@ -28,6 +28,10 @@
 #include <SDL3/SDL_vulkan.h>
 
 #define VK_NO_PROTOTYPES
+#ifdef __APPLE__
+#include <SDL3/SDL_metal.h>
+#define VK_USE_PLATFORM_METAL_EXT
+#endif
 #include <vulkan/vulkan.h>
 
 #include <nx/game.h>
@@ -35,6 +39,7 @@
 
 #include "util/brand.h"
 #include "core/config.h"
+#include "core/kernel.h"
 #include "input/pad_choice.h"
 #include "input/mouse_hide.h"
 #include "input/pad_keys.h"
@@ -84,6 +89,9 @@ void run_on_main(std::function<void()> fn) {
 }
 
 SDL_Window* g_window = nullptr;
+#ifdef __APPLE__
+void* g_layer = nullptr;  // CAMetalLayer*
+#endif
 std::atomic<bool> g_held_back{false};  // made hidden, for picture_shown to show
 int g_held_x = 0, g_held_y = 0;        // where: a window made hidden was shown elsewhere than it was asked to be
 std::atomic<bool> g_minimized{false};
@@ -103,11 +111,27 @@ bool sdl_start() {
     SDL_SetAppMetadata(NX_PRODUCT_NAME, NX_VERSION_STRING, "io.github.projecthorizons");
     // Controllers while another window is in front: only when the player asks (F1 > Controls; off by default).
     SDL_SetHint(SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS, nx::config_get_bool("input.background", false) ? "1" : "0");
-    if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_AUDIO)) {  // gamepads: sdl_main_loop
+    if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_AUDIO)) {  // gamepads: main_loop
         std::fprintf(stderr, "SDL_Init: %s\n", SDL_GetError());
         return false;
     }
     return true;
+}
+
+void log_line(const char* line) { std::fprintf(stderr, "%s\n", line); }
+
+std::string data_root() {
+    const char* r = std::getenv("NX_DATA_ROOT");
+    return r ? r : "private/acnh";
+}
+
+std::string device_locale() { return ""; }
+
+std::string setting(const std::string& key) {
+    std::string env = "NX_";
+    for (char ch : key) env += char(std::toupper(static_cast<unsigned char>(ch)));
+    const char* v = std::getenv(env.c_str());
+    return v ? v : "";
 }
 
 // ---- window ---------------------------------------------------------------------------------------------------
@@ -125,12 +149,21 @@ void* sdl_native_window() {
 void* create_window() {
     run_on_main([] {
         if (g_window) return;
+        const std::string title = nx_game_window_title(nx::game::kInfo.title);
+#if NX_IOS
+        // The whole screen, landscape (SDL_HINT_ORIENTATIONS in main), with the home indicator and status bar hidden.
+        g_window = SDL_CreateWindow(title.c_str(), 0, 0, SDL_WINDOW_FULLSCREEN | SDL_WINDOW_BORDERLESS |
+                                                             SDL_WINDOW_HIGH_PIXEL_DENSITY | SDL_WINDOW_METAL);
+#else
         int w = 1280, h = 720;
         std::string r = setting("resolution");
         if (!r.empty()) std::sscanf(r.c_str(), "%dx%d", &w, &h);
-        // NX_WINDOW_RECT=x,y,w,h[,max]: the launcher's window, which this one replaces in place (launcher/pipeline.cpp).
-        int x = int(SDL_WINDOWPOS_CENTERED), y = int(SDL_WINDOWPOS_CENTERED);
+        int x = int(SDL_WINDOWPOS_UNDEFINED), y = x;
         bool maximized = false;
+#ifdef _WIN32
+        // NX_WINDOW_RECT=x,y,w,h[,max]: the launcher's window, which this one replaces in place (launcher/pipeline.cpp).
+        // On Windows only: elsewhere the window is shown from the start.
+        x = y = int(SDL_WINDOWPOS_CENTERED);
         g_held_back = false;
         if (const char* e = std::getenv("NX_WINDOW_RECT")) {
             int rx, ry, rw, rh;
@@ -140,33 +173,48 @@ void* create_window() {
             g_held_back = !headless();  // shown with the first picture (picture_shown): the launcher's stays till then
             g_held_x = rx, g_held_y = ry;
         }
+#endif
+#ifdef __APPLE__
+        constexpr auto kSurface = SDL_WINDOW_METAL;
+#else
+        constexpr auto kSurface = SDL_WINDOW_VULKAN;
+#endif
         SDL_PropertiesID props = SDL_CreateProperties();
-        const std::string title = nx_game_window_title(nx::game::kInfo.title);
         SDL_SetStringProperty(props, SDL_PROP_WINDOW_CREATE_TITLE_STRING, title.c_str());
         SDL_SetNumberProperty(props, SDL_PROP_WINDOW_CREATE_X_NUMBER, x);
         SDL_SetNumberProperty(props, SDL_PROP_WINDOW_CREATE_Y_NUMBER, y);
         SDL_SetNumberProperty(props, SDL_PROP_WINDOW_CREATE_WIDTH_NUMBER, w);
         SDL_SetNumberProperty(props, SDL_PROP_WINDOW_CREATE_HEIGHT_NUMBER, h);
         SDL_SetNumberProperty(props, SDL_PROP_WINDOW_CREATE_FLAGS_NUMBER,
-                              SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY | SDL_WINDOW_VULKAN |
+                              SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY | kSurface |
                                   (maximized ? SDL_WINDOW_MAXIMIZED : 0) | (headless() || g_held_back ? SDL_WINDOW_HIDDEN : 0));
         g_window = SDL_CreateWindowWithProperties(props);
         SDL_DestroyProperties(props);
+#endif
         if (!g_window) {
             log_line(SDL_GetError());
             return;
         }
+#if !NX_IOS
         nx::plat::set_window_icon(g_window);
         if (!headless() && !g_held_back) {
             SDL_RaiseWindow(g_window);
             if (setting("fullscreen") == "1") SDL_SetWindowFullscreen(g_window, true);
         }
+#endif
+#ifdef __APPLE__
+        g_layer = SDL_Metal_GetLayer(SDL_Metal_CreateView(g_window));
+#endif
         int pw = 0, ph = 0;
         SDL_GetWindowSizeInPixels(g_window, &pw, &ph);
         g_pixel_w = uint32_t(pw), g_pixel_h = uint32_t(ph);
         update_refresh_hz();
     });
+#ifdef __APPLE__
+    return g_layer;  // the Vulkan surface is made from the CAMetalLayer, from any thread
+#else
     return g_window;  // the Vulkan surface is made from it (on the main thread, vulkan_create_surface)
+#endif
 }
 
 void release_window(void*) {}
@@ -205,13 +253,6 @@ struct InputOptions {
     bool hide_mouse = true;  // the pointer hidden while a controller is played (mouse_hide.h)
     SDL_Scancode keys[22] = {};  // the order of kKeyNames
     SDL_Scancode keys2[22] = {};  // the second key of each (input.key2.<name>; none by default)
-};
-const char* const kKeyNames[22][2] = {
-    {"move_up", "W"},     {"move_down", "S"},  {"move_left", "A"},  {"move_right", "D"},  {"cam_up", "I"},
-    {"cam_down", "K"},    {"cam_left", "J"},   {"cam_right", "L"},  {"a", "Space"},       {"b", "Left Shift"},
-    {"x", "X"},           {"y", "F"},          {"l", "Q"},          {"r", "E"},           {"zl", "Z"},
-    {"zr", "C"},          {"plus", "Return"},  {"minus", "Escape"}, {"dpad_up", "Up"},    {"dpad_down", "Down"},
-    {"dpad_left", "Left"}, {"dpad_right", "Right"},
 };
 const InputOptions& input_options() {
     static InputOptions o;
@@ -441,6 +482,9 @@ static void sample_input() {
     }
     if (focused && nx::ui::ui_visible()) nx::ui::amiibo_importer_poll();
     nx::nfp_host::poll();
+#if NX_IOS
+    ios_touch_pad(p);  // the drawn touch controls, and their gear
+#endif
     // The settings screen takes the input while it is open (and watches for its Minus + Plus combo).
     ui_keys &= ~p.buttons;
     p.buttons |= ui_keys;
@@ -754,6 +798,21 @@ void* vulkan_get_instance_proc_addr() {
     return gipa;
 }
 
+#ifdef __APPLE__
+const char* vulkan_surface_extension() { return VK_EXT_METAL_SURFACE_EXTENSION_NAME; }
+
+int vulkan_create_surface(void* instance, void* native_window, uint64_t* surface, void* gipa) {
+    auto create = reinterpret_cast<PFN_vkCreateMetalSurfaceEXT>(
+        reinterpret_cast<PFN_vkGetInstanceProcAddr>(gipa)(static_cast<VkInstance>(instance), "vkCreateMetalSurfaceEXT"));
+    if (!create) return VK_ERROR_EXTENSION_NOT_PRESENT;
+    VkMetalSurfaceCreateInfoEXT ci{VK_STRUCTURE_TYPE_METAL_SURFACE_CREATE_INFO_EXT};
+    ci.pLayer = static_cast<const CAMetalLayer*>(native_window);
+    VkSurfaceKHR s = VK_NULL_HANDLE;
+    VkResult r = create(static_cast<VkInstance>(instance), &ci, nullptr, &s);
+    *surface = reinterpret_cast<uint64_t>(s);
+    return r;
+}
+#else
 // The window system's surface extension (VK_KHR_xlib_surface, VK_KHR_wayland_surface, ...): SDL lists it next to
 // VK_KHR_surface, which nvn/vk/nvn_vk.cpp adds by itself.
 const char* vulkan_surface_extension() {
@@ -780,28 +839,54 @@ int vulkan_create_surface(void* instance, void* native_window, uint64_t* surface
     *surface = reinterpret_cast<uint64_t>(s);
     return ok ? VK_SUCCESS : VK_ERROR_INITIALIZATION_FAILED;
 }
+#endif
 
+// ---- the game and the event loop ------------------------------------------------------------------------------
 
-void sdl_main_loop() {
+#ifdef __APPLE__
+// One Cocoa event pump per turn (SDL_PollEvent pumps on every call: each pump walks AppKit's gesture recognizers), then
+// the queue drained without pumping; a turn every 4 ms (250 Hz) when idle.
+constexpr Uint32 kTurnMs = 4;
+static void pump_events() { SDL_PumpEvents(); }
+static bool next_event(SDL_Event& e) { return SDL_PeepEvents(&e, 1, SDL_GETEVENT, SDL_EVENT_FIRST, SDL_EVENT_LAST) > 0; }
+#else
+constexpr Uint32 kTurnMs = 2;
+static void pump_events() {}  // SDL_PollEvent does
+static bool next_event(SDL_Event& e) { return SDL_PollEvent(&e); }
+#endif
+
+void window_in_background() { g_minimized = true; }
+
+[[noreturn]] static void quit(const char* why) {
+    nx::log("platform: %s", why);
+    nx::olsc_backup_on_exit();
+    nx::game_clock_save();
+    exit_process(0);
+}
+
+[[noreturn]] static void main_loop() {
     // Gamepads once the game runs: their subsystem takes ~0.3 s to start on Windows (device enumeration), which the
     // boot then no longer waits for. On this thread, the one that samples them (sample_input).
     if (!SDL_InitSubSystem(SDL_INIT_GAMEPAD)) nx::fatal("SDL_InitSubSystem(gamepad): %s", SDL_GetError());
     for (;;) {
         SDL_Event e;
-        while (SDL_PollEvent(&e)) {
+        pump_events();
+        while (next_event(e)) {
             nx::ui::ui_event(e);
             if (e.type == SDL_EVENT_KEY_DOWN) nx::plat::key_pressed(int(e.key.scancode), SDL_TextInputActive(g_window));
             if (e.type == SDL_EVENT_TEXT_INPUT) nx::plat::key_typed(e.text.text);
+#if NX_IOS
+            ios_touch_event(e);
+#endif
             switch (e.type) {
-            case SDL_EVENT_QUIT:
-                nx::log("platform: quit requested (window closed)");
-                nx::olsc_backup_on_exit();
-                nx::game_clock_save();
-                exit_process(0);
+            case SDL_EVENT_QUIT: quit("quit requested (window closed)");
+            case SDL_EVENT_TERMINATING: quit("the system is ending the app");  // iOS: the app switcher, low memory
+            case SDL_EVENT_WILL_ENTER_BACKGROUND:  // iOS: no drawing in the background (Metal work there is fatal)
             case SDL_EVENT_WINDOW_MINIMIZED:
             case SDL_EVENT_WINDOW_HIDDEN:
                 g_minimized = true;
                 break;
+            case SDL_EVENT_DID_ENTER_FOREGROUND:
             case SDL_EVENT_WINDOW_RESTORED:
             case SDL_EVENT_WINDOW_SHOWN:
                 g_minimized = false;
@@ -835,9 +920,10 @@ void sdl_main_loop() {
                 break;
             case SDL_EVENT_WINDOW_ENTER_FULLSCREEN:
             case SDL_EVENT_WINDOW_LEAVE_FULLSCREEN: {
-                // However it changed (F11, the settings screen), the setting follows the window, so the settings
+                // However it changed (F11, macOS' green button, the settings screen), the setting follows the window, so the settings
                 // screen shows it and the next start opens the same way.
                 const char* now = e.type == SDL_EVENT_WINDOW_ENTER_FULLSCREEN ? "1" : "0";
+                nx::log("platform: window %s full screen", *now == '1' ? "entered" : "left");
                 if (nx::config_get("video.fullscreen", "0") != now) nx::config_set("video.fullscreen", now), nx::config_save();
                 break;
             }
@@ -857,8 +943,30 @@ void sdl_main_loop() {
         }
         for (auto& fn : work) fn();
         sample_input();
-        SDL_Delay(2);
+        SDL_Delay(kTurnMs);
     }
+}
+
+static void (*g_on_game_thread)() = nullptr;
+
+static void game_thread(void*) {
+    if (std::getenv("NX_BUILD_PIPELINES")) exit_process(nx::pipeline_builder_main());
+    set_thread_name("game");
+    if (g_on_game_thread) g_on_game_thread();
+    nx::run_game();
+    exit_process(0);
+}
+
+int sdl_run_game(void (*on_game_thread)()) {
+    start_memory_guard();  // before anything can grow: a leak must never freeze the machine
+#ifdef NX_GAME_DYNAMIC
+    if (!load_game_or_explain()) return 1;  // game_folder.cpp
+#endif
+    // The game on its own thread, with a big stack (recompiled calls nest deeply); the main thread keeps the event
+    // loop.
+    g_on_game_thread = on_game_thread;
+    start_thread(game_thread, nullptr, 64ull << 20);
+    main_loop();
 }
 
 }  // namespace nx::plat

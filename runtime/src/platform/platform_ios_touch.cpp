@@ -13,6 +13,7 @@
 
 #include "input/touch_fingers.h"
 #include "platform/platform.h"
+#include "platform/platform_sdl.h"
 #include "ui/ui.h"
 
 namespace nx::plat {

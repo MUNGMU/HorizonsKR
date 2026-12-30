@@ -1,4 +1,4 @@
-// The PC keyboard's keys on the pad (platform_sdl.cpp, platform_linux.cpp, platform_mac.cpp). No SDL calls here:
+// The PC keyboard's keys on the pad (platform_sdl.cpp). No SDL calls here:
 // tests/input/pad_keys_test.cpp.
 #pragma once
 #include <cstdint>
@@ -6,6 +6,15 @@
 #include "platform/platform.h"
 
 namespace nx::plat {
+
+// The bindings ([input] key.<name>) and the keys they have unless set.
+inline constexpr const char* kKeyNames[22][2] = {
+    {"move_up", "W"},     {"move_down", "S"},  {"move_left", "A"},  {"move_right", "D"},  {"cam_up", "I"},
+    {"cam_down", "K"},    {"cam_left", "J"},   {"cam_right", "L"},  {"a", "Space"},       {"b", "Left Shift"},
+    {"x", "X"},           {"y", "F"},          {"l", "Q"},          {"r", "E"},           {"zl", "Z"},
+    {"zr", "C"},          {"plus", "Return"},  {"minus", "Escape"}, {"dpad_up", "Up"},    {"dpad_down", "Down"},
+    {"dpad_left", "Left"}, {"dpad_right", "Right"},
+};
 
 // A key that types may be the first letter of the game's text entry, which must not press a button of the pad too.
 // Unless the game reports its text entry (keyboard_state_known), the only sign of it is that the game turns a key
