@@ -25,17 +25,13 @@
 
 #include "util/brand.h"
 #include "platform/platform.h"
+#include "util/files.h"
 
 namespace nx {
 
 namespace fs = std::filesystem;
 
 namespace {
-
-std::string utf8(const fs::path& p) {  // u8string is char8_t from C++20
-    auto u = p.u8string();
-    return std::string(u.begin(), u.end());
-}
 
 std::string home() {
 #if defined(_WIN32)
@@ -44,13 +40,6 @@ std::string home() {
     const char* h = std::getenv("HOME");
 #endif
     return h ? h : "";
-}
-
-std::string read_file(const std::string& path) {
-    std::ifstream f(fs::u8path(path), std::ios::binary);
-    std::stringstream ss;
-    ss << f.rdbuf();
-    return ss.str();
 }
 
 // The home folder's path appears in the logs (the data folder, the pipeline cache): replaced by "~".
@@ -81,9 +70,9 @@ std::string without_room(const std::string& ini) {
 
 bool copy_scrubbed(const std::string& from, const fs::path& to, bool ini = false) {
     std::error_code ec;
-    if (!fs::exists(fs::u8path(from), ec)) return false;
+    if (!fs::exists(u8_path(from), ec)) return false;
     std::ofstream out(to, std::ios::binary);
-    const std::string text = read_file(from);
+    const std::string text = read_text(u8_path(from));
     out << scrub(ini ? without_room(text) : text);
     return bool(out);
 }
@@ -123,15 +112,15 @@ std::string system_lines() {
 fs::path destination() {
     std::error_code ec;
 #if !defined(__ANDROID__)  // where the system says it is: in another language, moved, or in OneDrive
-    if (const char* d = SDL_GetUserFolder(SDL_FOLDER_DESKTOP); d && *d && fs::is_directory(fs::u8path(d), ec)) return fs::u8path(d);
+    if (const char* d = SDL_GetUserFolder(SDL_FOLDER_DESKTOP); d && *d && fs::is_directory(u8_path(d), ec)) return u8_path(d);
 #endif
-    fs::path desk = fs::u8path(home()) / "Desktop";
+    fs::path desk = u8_path(home()) / "Desktop";
     if (!home().empty() && fs::is_directory(desk, ec)) return desk;
-    return fs::u8path(log_file_path()).parent_path();
+    return u8_path(log_file_path()).parent_path();
 }
 
 bool zip_folder(const fs::path& dir, const fs::path& zip) {
-    std::string d = utf8(dir), z = utf8(zip);
+    std::string d = path_utf8(dir), z = path_utf8(zip);
 #if NX_IOS  // no shell to run a zip tool on iOS (system() is unavailable): the folder is left as it is
     (void)d, (void)z;
     return false;
@@ -142,7 +131,7 @@ bool zip_folder(const fs::path& dir, const fs::path& zip) {
 #elif defined(__ANDROID__)
     std::string cmd;
 #else
-    std::string cmd = "cd \"" + utf8(dir.parent_path()) + "\" && zip -qr \"" + z + "\" \"" + utf8(dir.filename()) + "\"";
+    std::string cmd = "cd \"" + path_utf8(dir.parent_path()) + "\" && zip -qr \"" + z + "\" \"" + path_utf8(dir.filename()) + "\"";
 #endif
 #if !NX_IOS
     std::error_code ec;
@@ -154,7 +143,7 @@ bool zip_folder(const fs::path& dir, const fs::path& zip) {
 
 bool previous_session_failed() {
     std::string prev = log_file_path() + ".prev";
-    std::ifstream f(fs::u8path(prev));
+    std::ifstream f(u8_path(prev));
     std::string line;
     while (std::getline(f, line))
         if (line.rfind("CRASH:", 0) == 0 || line.rfind("FATAL:", 0) == 0 || line.rfind("hang: no frame", 0) == 0)
@@ -184,9 +173,9 @@ std::string write_bug_report(std::string& error) {
     zip += ".zip";
     if (zip_folder(dir, zip)) {
         fs::remove_all(dir, ec);
-        return utf8(zip);
+        return path_utf8(zip);
     }
-    return utf8(dir);
+    return path_utf8(dir);
 }
 
 bool report_mode() {

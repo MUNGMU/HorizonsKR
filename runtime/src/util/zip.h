@@ -11,6 +11,7 @@
 #include <vector>
 
 #include "saves/save_storage.h"
+#include "util/bytes.h"
 
 #if defined(NX_HAVE_ZLIB)
 #include <zlib.h>
@@ -22,9 +23,6 @@ inline bool fail(std::string* error, const std::string& why) {
     if (error) *error = why;
     return false;
 }
-
-inline uint16_t rd16(const unsigned char* p) { return uint16_t(p[0] | p[1] << 8); }
-inline uint32_t rd32(const unsigned char* p) { return uint32_t(p[0] | p[1] << 8 | p[2] << 16) | uint32_t(p[3]) << 24; }
 
 inline uint32_t crc32(const std::string& data) {
     static const std::array<uint32_t, 256> table = [] {

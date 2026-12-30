@@ -14,6 +14,7 @@
 #include "check.h"
 #include "saves/save_unlink.h"
 #include "core/users.h"
+#include "util/files.h"
 
 namespace fs = std::filesystem;
 using nx::save_unlink::Resident;
@@ -28,7 +29,7 @@ std::string data_root() { return g_root.string(); }
 }  // namespace plat
 namespace save_unlink {
 std::vector<Resident> residents(const std::string& device_save) {
-    auto it = g_islands.find(fs::relative(fs::u8path(device_save), g_root).generic_string());
+    auto it = g_islands.find(fs::relative(nx::u8_path(device_save), g_root).generic_string());
     return it == g_islands.end() ? std::vector<Resident>{} : it->second;
 }
 }  // namespace save_unlink

@@ -45,6 +45,7 @@
 #include "nfc/nfp_host.h"
 #include "ui/amiibo_importer.h"
 #include "ui/ui.h"
+#include "util/files.h"
 
 namespace nx {
 void olsc_backup_on_exit();  // hle_olsc.cpp
@@ -556,8 +557,8 @@ void rumble(float low_freq, float high_freq, uint32_t duration_ms, int player) {
 
 void open_path(const std::string& path) {
     std::error_code ec;
-    std::filesystem::path p = std::filesystem::absolute(std::filesystem::u8path(path), ec);
-    std::u8string g = (ec ? std::filesystem::u8path(path) : p).generic_u8string();
+    std::filesystem::path p = std::filesystem::absolute(u8_path(path), ec);
+    std::u8string g = (ec ? u8_path(path) : p).generic_u8string();
     std::string url = (g.size() > 1 && g[1] == u8':' ? "file:///" : "file://") + std::string(g.begin(), g.end());
     run_on_main([url] { SDL_OpenURL(url.c_str()); });
 }

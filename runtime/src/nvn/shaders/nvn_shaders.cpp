@@ -12,6 +12,9 @@
 #include <cstdio>
 #include <cstring>
 
+#include "util/bytes.h"
+#include "util/files.h"
+
 #ifndef NX_SHADERS_STANDALONE
 #include <memory>
 #include <mutex>
@@ -31,12 +34,6 @@ namespace nx::nvn {
 namespace {
 
 inline uint32_t rol(uint32_t x, int n) { return (x << n) | (x >> (32 - n)); }
-
-inline uint32_t rd32(const uint8_t* p) {
-    uint32_t v;
-    std::memcpy(&v, p, 4);  // little-endian host (arm64, x86-64), like the Switch
-    return v;
-}
 
 }  // namespace
 
@@ -214,17 +211,6 @@ bool writes_depth_pass_yellow(const std::vector<uint32_t>& spirv);              
 
 namespace {
 
-bool read_whole(const std::string& path, std::string& out) {
-    FILE* f = plat::fopen_utf8(path, "rb");
-    if (!f) return false;
-    plat::fseek64(f, 0, SEEK_END);
-    int64_t size = plat::ftell64(f);
-    out.resize(size > 0 ? size_t(size) : 0);
-    bool ok = size >= 0 && plat::read_at(f, 0, out.data(), out.size()) == out.size();
-    std::fclose(f);
-    return ok;
-}
-
 // spirv.pak (tools/pack_spirv.py): the spirv folder's .spv files in one file, opened once. On Android the data folder
 // is on shared storage (FUSE), where opening thousands of small files is slow: shaders met for the first time while
 // playing would stall the replay. Header "SPK1", the count, then per file 16 bytes of hash, its offset and size (u64
@@ -295,7 +281,7 @@ bool builtin_hdr_spirv(const std::string& hash, std::string& out) {
 // is the one its reflection came from, even if HDR turned off between, nvn_vk.cpp hdr_unavailable)
 bool read_spirv(const std::string& hash, std::string& out, int hdr = -1) {
     if (hdr < 0 ? hdr_requested() != HdrOutput::Off : hdr != 0) {
-        const bool file = read_whole(plat::data_root() + "/spirv_hdr/" + hash + ".spv", out);  // a newer one, while working on it
+        const bool file = read_file(u8_path(plat::data_root() + "/spirv_hdr/" + hash + ".spv"), out);  // a newer one, while working on it
         if (file || builtin_hdr_spirv(hash, out)) {
             if (std::lock_guard lk(g_hdr_lock); g_hdr_replaced.insert(hash).second)
                 log("nvn: shader %s: HDR replacement%s", hash.c_str(), file ? " (spirv_hdr)" : "");
@@ -309,7 +295,7 @@ bool read_spirv(const std::string& hash, std::string& out, int hdr = -1) {
             if (plat::read_at(p.f, it->second.first, out.data(), out.size()) == out.size()) return true;
         }
     }
-    return read_whole(plat::data_root() + "/spirv/" + hash + ".spv", out);
+    return read_file(u8_path(plat::data_root() + "/spirv/" + hash + ".spv"), out);
 }
 
 struct Cache {
@@ -328,7 +314,7 @@ void load_resources(Cache& k) {  // under k.lock
     if (k.resources_loaded) return;
     k.resources_loaded = true;
     std::string dir = plat::data_root() + "/spirv/", text;
-    if (read_whole(dir + "results.tsv", text))
+    if (read_file(u8_path(dir + "results.tsv"), text))
         log("nvn: %zu shader records from %sresults.tsv", parse_results_tsv(text, k.resources), dir.c_str());
     else if (read_spirv("results.tsv", text))
         log("nvn: %zu shader records from spirv.pak", parse_results_tsv(text, k.resources));

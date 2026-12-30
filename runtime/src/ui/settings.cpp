@@ -57,6 +57,7 @@
 #include "ui/theme.h"
 #include "ui/ui.h"
 #include "ui/ui_internal.h"
+#include "util/files.h"
 
 namespace nx {
 void olsc_backup_on_exit();  // hle_olsc.cpp
@@ -629,7 +630,7 @@ void touch_layout_editor() {
 
 bool ptbr_installed() {
     std::error_code ec;
-    return fs::is_directory(fs::u8path(plat::data_root() + "/mods/ptbr/romfs"), ec);
+    return fs::is_directory(u8_path(plat::data_root() + "/mods/ptbr/romfs"), ec);
 }
 
 // The numbers lo..hi as a value, not tied to config.ini (the time-travel date and time): < and > step it, a click or A
@@ -1536,7 +1537,7 @@ void page_saves() {
     float bw = std::min(ImGui::GetContentRegionAvail().x, 300.0f * g_scale);
     if (button(tr("saves.open_folder"), bw)) {
         std::error_code ec;
-        fs::create_directories(fs::u8path(saves::save_dir()), ec);
+        fs::create_directories(u8_path(saves::save_dir()), ec);
         plat::open_path(saves::save_dir());
     }
     ImGui::SameLine();
@@ -1678,7 +1679,7 @@ void report_section() {
     if (state != 2) return;
     ImGui::TextWrapped("%s", trf("report.done", path).c_str());
     if (button(tr("report.show"))) {
-        auto dir = fs::u8path(path).parent_path().u8string();
+        auto dir = u8_path(path).parent_path().u8string();
         plat::open_path(std::string(dir.begin(), dir.end()));
     }
     ImGui::SameLine();

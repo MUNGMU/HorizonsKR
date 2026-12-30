@@ -51,6 +51,7 @@
 #include "saves/saves.h"
 #include "types/olsc.h"
 #include "ui/ui.h"
+#include "util/files.h"
 
 namespace nx {
 namespace {
@@ -81,14 +82,7 @@ struct State {
 
 std::mutex g_state_lock;
 
-fs::path state_path() { return fs::u8path(saves::backups_folder()) / "island_backup.txt"; }
-
-// Never path::string(): on Windows it converts to the ANSI code page and throws for a character that has none there
-// (a Korean island name on an English system).
-std::string utf8(const fs::path& p) {
-    auto s = p.u8string();
-    return std::string(s.begin(), s.end());
-}
+fs::path state_path() { return u8_path(saves::backups_folder()) / "island_backup.txt"; }
 
 State load_state() {
     State s;
@@ -116,7 +110,7 @@ void save_state(const State& s) {
     out << "setting=" << s.setting << "\ncustom=" << s.custom << "\nbackup=" << s.backup << "\ntime=" << s.time
         << "\nbackup_custom=" << s.backup_custom << "\nstamp=" << s.stamp << "\nuploaded=" << s.uploaded << "\n";
     // ".new", not ".tmp": saves.cpp deletes those there as abandoned backups
-    if (!save_storage::write_whole(p, out.str(), nullptr, false, ".new")) log("olsc: cannot write %s", utf8(p).c_str());
+    if (!save_storage::write_whole(p, out.str(), nullptr, false, ".new")) log("olsc: cannot write %s", path_utf8(p).c_str());
 }
 
 void update_state(const std::function<void(State&)>& f) {
@@ -174,7 +168,7 @@ bool current_backup(Backup& out) {
 
 // Size and write time of main.dat: changes whenever the game saves.
 std::string save_stamp() {
-    const fs::path main = fs::u8path(saves::save_dir()) / "main.dat";
+    const fs::path main = u8_path(saves::save_dir()) / "main.dat";
     std::error_code ec;
     const auto size = fs::file_size(main, ec);
     if (ec) return {};
@@ -253,7 +247,7 @@ void upload_now() {
     const fs::path zip = temp_zip("upload");
     std::string err;
     std::string bytes;
-    if (saves::zip_backup(s.backup, utf8(zip), &err)) {
+    if (saves::zip_backup(s.backup, path_utf8(zip), &err)) {
         std::ifstream in(zip, std::ios::binary);
         bytes.assign(std::istreambuf_iterator<char>(in), {});
     }
@@ -307,10 +301,10 @@ uint32_t restore_cloud() {
     {
         std::ofstream out(zip, std::ios::binary | std::ios::trunc);
         out.write(bytes.data(), std::streamsize(bytes.size()));
-        if (!out) err = "cannot write " + utf8(zip);
+        if (!out) err = "cannot write " + path_utf8(zip);
     }
     bool changed = false;
-    const bool ok = err.empty() && saves::import_save(utf8(zip), &err, &changed);  // backs up the current save first
+    const bool ok = err.empty() && saves::import_save(path_utf8(zip), &err, &changed);  // backs up the current save first
     std::error_code ec;
     fs::remove(zip, ec);
     if (!ok) {
@@ -524,7 +518,7 @@ void olsc_backup_on_exit() {
     try {
         // an import or a restore changed the save: not the island the player was on
         if (ui::ui_quit_pending() || !backup_due()) return;
-        const fs::path main = fs::u8path(saves::save_dir()) / "main.dat";
+        const fs::path main = u8_path(saves::save_dir()) / "main.dat";
         std::error_code ec;
         const auto t = fs::last_write_time(main, ec);
         if (ui::ui_quit_pending()) return;  // one that started meanwhile: backup_due waits for it

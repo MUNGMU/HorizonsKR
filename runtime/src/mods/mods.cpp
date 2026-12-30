@@ -25,6 +25,7 @@
 #include "platform/platform.h"
 #include "saves/save_storage.h"
 #include "ui/ui.h"
+#include "util/files.h"
 
 namespace nx {
 
@@ -160,7 +161,7 @@ void host_save_setting(void*, const char* key, const char* text) { config_set(se
 
 // game.data: user/mod_data/<mod>.json, beside the island's save (user/device_save)
 std::filesystem::path data_file(const char* mod) {
-    return std::filesystem::u8path(plat::data_root() + "/user/mod_data/" + mod + ".json");
+    return u8_path(plat::data_root() + "/user/mod_data/" + mod + ".json");
 }
 
 size_t host_load_data(void*, const char* mod, char* text, size_t size) {
@@ -194,7 +195,7 @@ std::string field(double value) {
 
 // What the launcher's Mods window shows of a mod, which only running it tells (mod_manager.cpp read_luau)
 void write_loaded(const std::string& folder, const std::string& mod, bool good) {
-    std::ofstream file(std::filesystem::u8path(folder + "/.modkit"), std::ios::binary | std::ios::trunc);
+    std::ofstream file(u8_path(folder + "/.modkit"), std::ios::binary | std::ios::trunc);
     if (!good) file << "failed" << field(g_last_log) << '\n';
     for (size_t k = 0; k < mods_setting_count(); k++) {
         const mk_setting s = mods_setting(k);
@@ -226,7 +227,7 @@ bool load_mod(const std::string& name) {
 std::string files_of(const std::string& mod) {
     std::set<std::string> files;
     std::error_code ec;
-    for (std::filesystem::recursive_directory_iterator it(std::filesystem::u8path(g_dir + "/" + mod), ec), end; !ec && it != end; it.increment(ec)) {
+    for (std::filesystem::recursive_directory_iterator it(u8_path(g_dir + "/" + mod), ec), end; !ec && it != end; it.increment(ec)) {
         std::error_code gone;
         if (it->path().extension() != ".luau") continue;
         const auto time = it->last_write_time(gone).time_since_epoch().count();
@@ -282,7 +283,7 @@ void mods_load(const char* version, uint64_t base, const mk_lib* libs, size_t li
         while (name.starts_with(' ')) name.erase(0, 1);
         std::error_code ec;
         const bool good = !name.empty() && name.find("..") == name.npos;
-        if (good && std::filesystem::exists(std::filesystem::u8path(g_dir + "/" + name + "/main.luau"), ec)) g_names.push_back(name);
+        if (good && std::filesystem::exists(u8_path(g_dir + "/" + name + "/main.luau"), ec)) g_names.push_back(name);
     }
     if (g_names.empty()) return;
 

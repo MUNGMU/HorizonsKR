@@ -2,6 +2,7 @@
 #include "net/rustendo_http.h"
 
 #include "platform/platform.h"
+#include "util/files.h"
 #include "util/run_process.h"
 
 #include <cstdio>
@@ -41,14 +42,6 @@ std::string temp_path(const char* prefix) {
     const char* t = std::getenv("TMPDIR");  // per-user on macOS; else the shared /tmp (the files are 0600 there)
     return std::string(t && *t ? t : "/tmp") + "/" + name;
 #endif
-}
-
-std::string read_file(const std::string& path) {
-    std::ifstream in(path, std::ios::binary);
-    if (!in) return {};
-    std::ostringstream ss;
-    ss << in.rdbuf();
-    return ss.str();
 }
 
 // Request files hold the bearer token: owner-only on POSIX (/tmp is shared); %TEMP% is per-user on Windows.
@@ -141,8 +134,8 @@ HttpResponse http_request(const std::string& method, const std::string& url,
     argv.push_back(url);
 
     const int exit_code = run_process(argv);
-    r.body = read_file(out_path);
-    r.status = status_from_headers(read_file(hdr_path));
+    r.body = read_text(out_path);
+    r.status = status_from_headers(read_text(hdr_path));
     fs::remove(body_path, ec);
     fs::remove(out_path, ec);
     fs::remove(hdr_path, ec);

@@ -33,6 +33,7 @@
 #include "ui/i18n.h"
 #include "imgui_internal.h"  // the last item's flags and focus (theme_button, theme_nav_focused)
 #include "ui/IconsLucide.h"  // IconFontCppHeaders: the codepoints of assets/fonts/Lucide-launcher.ttf
+#include "util/files.h"
 
 namespace nx::ui {
 
@@ -277,7 +278,7 @@ std::string find_font(bool cjk, const std::string& user_font) {
     }
     std::error_code ec;
     for (const auto& p : c)
-        if (fs::is_regular_file(fs::u8path(p), ec)) return p;
+        if (fs::is_regular_file(u8_path(p), ec)) return p;
     return "";
 }
 
@@ -285,7 +286,7 @@ std::string find_font(bool cjk, const std::string& user_font) {
 // not be merged: one unreadable face fails the whole atlas, and the menu then falls back to "?".
 bool file_draws(const std::string& path, int cp) {
     namespace fs = std::filesystem;
-    std::ifstream in(fs::u8path(path), std::ios::binary);
+    std::ifstream in(u8_path(path), std::ios::binary);
     if (!in) return false;
     in.seekg(0, std::ios::end);
     const std::streamoff n = in.tellg();
@@ -311,7 +312,7 @@ std::string find_cover_font(const std::string& latin) {
           "C:\\Windows\\Fonts\\segoeuib.ttf", "C:\\Windows\\Fonts\\arialbd.ttf",
           "/system/fonts/NotoSans-Regular.ttf", "/system/fonts/NotoSans-VF.ttf",
           "/system/fonts/RobotoStatic-Regular.ttf", "/system/fonts/Roboto-Regular.ttf"})
-        if (latin != p && fs::is_regular_file(fs::u8path(p), ec) && file_draws(p, 0x0416)) return p;  // Ж
+        if (latin != p && fs::is_regular_file(u8_path(p), ec) && file_draws(p, 0x0416)) return p;  // Ж
     return "";
 }
 
@@ -341,7 +342,7 @@ int cjk_face_index(const unsigned char* data, int faces, int prefer) {
 
 bool usable_cjk_file(const std::string& path, int prefer, int* index) {
     namespace fs = std::filesystem;
-    std::ifstream in(fs::u8path(path), std::ios::binary);
+    std::ifstream in(u8_path(path), std::ios::binary);
     if (!in) return false;
     in.seekg(0, std::ios::end);
     const std::streamoff n = in.tellg();
@@ -399,7 +400,7 @@ std::string find_cjk_font(const std::string& lang, const std::string& user_font,
     }
 #endif
     for (const std::string& p : c) {
-        if (!fs::is_regular_file(fs::u8path(p), ec)) continue;
+        if (!fs::is_regular_file(u8_path(p), ec)) continue;
         if (usable_cjk_file(p, prefer, index)) return p;
     }
     return "";

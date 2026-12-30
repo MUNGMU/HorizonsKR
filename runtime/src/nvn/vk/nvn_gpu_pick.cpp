@@ -6,14 +6,11 @@
 #include <cstdint>
 #include <cstdlib>
 
+#include "util/text.h"
+
 namespace nx::nvn {
 
 namespace {
-
-std::string lower(std::string s) {
-    for (char& c : s) c = char(std::tolower(static_cast<unsigned char>(c)));
-    return s;
-}
 
 size_t first_of_type(const std::vector<GpuCandidate>& gpus, int type) {
     for (size_t k = 0; k < gpus.size(); k++)

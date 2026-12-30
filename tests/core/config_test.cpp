@@ -58,6 +58,21 @@ int main() {
     text = "old";
     CHECK(read_ini(dir, text) == IniRead::Failed && text.empty());
 
+    // read_file: longer than the first read (a file that grew), a vector, a missing file and a folder.
+    const std::string big(10000, 'b');
+    put(ini, big);
+    CHECK(read_file(ini, text) && text == big && read_text(ini) == big);
+    std::vector<uint8_t> bytes;
+    CHECK(read_file(ini, bytes) && bytes.size() == big.size() && bytes.back() == 'b');
+    CHECK(!read_file(dir / "none", bytes) && bytes.empty());
+    CHECK(!read_file(dir, bytes) && bytes.empty() && read_text(dir).empty());
+
+    // The last value of a key counts; one of an older save's [key] only when nothing else set it. The text reads back.
+    std::vector<ConfigEntry> entries;
+    ini_merge("[key]\njump = old\nrun = old\n[input]\nkey.jump = new\n[game]\nmods = a\nmods = b\n", entries);
+    CHECK(entries.size() == 3 && entries[0].value == "new" && entries[1].value == "old" && entries[2].value == "b");
+    CHECK(ini_text("t", entries) == "# t\n\n[input]\nkey.jump = new\nkey.run = old\n\n[game]\nmods = b\n");
+
     // No file: the settings are saved.
     fs::remove(ini);
     config_load();

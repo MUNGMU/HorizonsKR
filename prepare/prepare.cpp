@@ -145,7 +145,7 @@ bool is_spirv_pak(const fs::path& p) {
     FILE* f = np::detail::open_file(p, "rb");
     if (!f) return false;
     uint8_t h[8];
-    const bool ok = std::fread(h, 1, 8, f) == 8 && std::memcmp(h, "SPK1", 4) == 0 && np::detail::rd32(h + 4) > 1;
+    const bool ok = std::fread(h, 1, 8, f) == 8 && std::memcmp(h, "SPK1", 4) == 0 && nx::rd32(h + 4) > 1;
     std::fclose(f);
     return ok;
 }
@@ -985,7 +985,7 @@ private:
         uint8_t h[12];
         const bool ok = std::fread(h, 1, 12, f) == 12 && std::memcmp(h, "NXRP\x01\0\0\0", 8) == 0;
         std::fclose(f);
-        return ok ? np::detail::rd32(h + 8) : UINT64_MAX;
+        return ok ? nx::rd32(h + 8) : UINT64_MAX;
     }
 
     // Add-on content: aoc/<index>/, a copy of each add-on's RomFS. Nothing in aoc/ is ever deleted: it may be the

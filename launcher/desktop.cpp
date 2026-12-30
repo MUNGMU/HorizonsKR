@@ -42,6 +42,7 @@ extern char** environ;
 #include "util/brand.h"
 #include "discord_url.h"
 #include "launcher.h"
+#include "util/files.h"
 #include "util/run_process.h"
 #include "util/sha256.h"
 #include "shortcut.h"
@@ -52,12 +53,8 @@ namespace launcher {
 namespace {
 
 namespace fs = std::filesystem;
-
-fs::path p8(const std::string& s) { return fs::path(std::u8string(s.begin(), s.end())); }
-std::string s8(const fs::path& p) {
-    auto u = p.u8string();
-    return std::string(u.begin(), u.end());
-}
+using nx::path_utf8;
+using nx::u8_path;
 
 bool run_ok(const std::vector<std::string>& argv) { return nx::run_process(argv) == 0; }
 
@@ -66,21 +63,6 @@ bool run_ok(const std::vector<std::string>& argv) { return nx::run_process(argv)
 bool curl_ok(std::vector<std::string> args) {
     args.insert(args.begin(), {"curl", "-sSfL", "--proto", "=https", "--proto-redir", "=https"});
     return run_ok(args);
-}
-
-std::string read_all(const fs::path& p) {
-    std::string s;
-#if defined(_WIN32)
-    FILE* f = _wfopen(p.c_str(), L"rb");
-#else
-    FILE* f = std::fopen(p.c_str(), "rb");
-#endif
-    if (!f) return s;
-    char b[16384];
-    size_t n;
-    while ((n = std::fread(b, 1, sizeof b, f)) > 0) s.append(b, n);
-    std::fclose(f);
-    return s;
 }
 
 #if defined(_WIN32)
@@ -139,7 +121,7 @@ fs::path desktop_dir() {
         pclose(f);
     }
     while (!d.empty() && (d.back() == '\n' || d.back() == '\r')) d.pop_back();
-    return d.empty() ? home() / "Desktop" : p8(d);
+    return d.empty() ? home() / "Desktop" : u8_path(d);
 }
 #endif
 
@@ -151,10 +133,10 @@ DesktopResult add_to_desktop() {
     bool failed = false;
     // One place's outcome: each is made, kept or failed on its own, and only all of them made is a success.
     [[maybe_unused]] auto note = [&](Placed placed, const fs::path& shortcut) {
-        if (placed == Placed::Taken && result.kept.empty()) result.kept = s8(shortcut);
+        if (placed == Placed::Taken && result.kept.empty()) result.kept = path_utf8(shortcut);
         failed |= placed != Placed::Made;
     };
-    const fs::path dir = p8(own_dir());
+    const fs::path dir = u8_path(own_dir());
 #if defined(_WIN32)
     wchar_t exe[MAX_PATH * 4];
     if (!GetModuleFileNameW(nullptr, exe, DWORD(std::size(exe)))) return {false, ""};
@@ -168,7 +150,7 @@ DesktopResult add_to_desktop() {
     }
     if (SUCCEEDED(init)) CoUninitialize();
     result.ok = !failed && !desktop.empty();
-    result.where = s8(desktop);
+    result.where = path_utf8(desktop);
     return result;
 #elif defined(__APPLE__)
     // dir is <bundle>/Contents/MacOS/: a release's ProjectHorizons.app.
@@ -180,15 +162,15 @@ DesktopResult add_to_desktop() {
     const fs::path installed = apps / "ProjectHorizons.app";
     if (fs::weakly_canonical(installed, ec) != fs::weakly_canonical(bundle, ec)) {
         fs::remove_all(installed, ec);
-        if (!run_ok({"/usr/bin/ditto", s8(bundle), s8(installed)})) return {false, ""};
+        if (!run_ok({"/usr/bin/ditto", path_utf8(bundle), path_utf8(installed)})) return {false, ""};
     }
-    run_ok({"/usr/bin/xattr", "-dr", "com.apple.quarantine", s8(installed)});
+    run_ok({"/usr/bin/xattr", "-dr", "com.apple.quarantine", path_utf8(installed)});
     const char* h = std::getenv("HOME");
     if (!h || !*h) return {false, ""};
     const fs::path desktop = fs::path(h) / "Desktop";
     note(place_alias(desktop, installed, h), desktop / NX_PRODUCT_NAME);
     result.ok = !failed;
-    result.where = s8(installed);
+    result.where = path_utf8(installed);
     return result;
 #else
     const fs::path launcher = dir / "Project Horizons Launcher", png = dir / "projecthorizons.png";
@@ -197,10 +179,10 @@ DesktopResult add_to_desktop() {
     const fs::path icon_dir = share / "icons" / "hicolor" / "512x512" / "apps", apps = share / "applications";
     fs::create_directories(icon_dir, ec), fs::create_directories(apps, ec);
     if (fs::is_regular_file(png, ec)) fs::copy_file(png, icon_dir / "io.github.projecthorizons.png", fs::copy_options::overwrite_existing, ec);
-    const std::string entry = desktop_entry(NX_PRODUCT_NAME, s8(dir / ""));
+    const std::string entry = desktop_entry(NX_PRODUCT_NAME, path_utf8(dir / ""));
     auto ours = [](const fs::path& p) {  // a file, not a symlink (which would be written through)
         std::error_code e;
-        return fs::symlink_status(p, e).type() == fs::file_type::regular && is_our_desktop_entry(read_all(p));
+        return fs::symlink_status(p, e).type() == fs::file_type::regular && is_our_desktop_entry(nx::read_text(p));
     };
     auto write = [&](const fs::path& p) { return publish_file(p, entry, ours); };
     const fs::path app = apps / "io.github.projecthorizons.desktop";
@@ -211,11 +193,11 @@ DesktopResult add_to_desktop() {
         const Placed placed = place_shortcut(d, ours, write);
         note(placed, d);
         if (placed == Placed::Made)
-            run_ok({"gio", "set", s8(d), "metadata::trusted", "true"});  // GNOME: launchable, not text
+            run_ok({"gio", "set", path_utf8(d), "metadata::trusted", "true"});  // GNOME: launchable, not text
     }
-    run_ok({"update-desktop-database", s8(apps)});
+    run_ok({"update-desktop-database", path_utf8(apps)});
     result.ok = !failed;
-    result.where = s8(apps);
+    result.where = path_utf8(apps);
     return result;
 #endif
 }
@@ -294,9 +276,9 @@ void update_check_start() {
         const fs::path out = dir / "latest-release.json";
         std::string json;
         if (!dir.empty() && curl_ok({"--connect-timeout", "10", "--max-time", "20", "-H",
-                    "Accept: application/vnd.github+json", "-A", "ProjectHorizons-launcher", "-o", s8(out),
+                    "Accept: application/vnd.github+json", "-A", "ProjectHorizons-launcher", "-o", path_utf8(out),
                     "https://api.github.com/repos/ProjectHorizons/Horizons/releases/latest"}))
-            json = read_all(out);
+            json = nx::read_text(out);
         if (!dir.empty()) fs::remove_all(dir, ec);
         std::string tag = json_string(json, "tag_name"), url = json_string(json, "html_url");
         int latest[3], mine[3];
@@ -339,7 +321,7 @@ void install_stage(UpdateStage s, const std::string& error = "") {
 // keeps the release page (update_can_install): a running bundle replaced in place, and macOS's App Management guard
 // on /Applications, are not tried yet.
 fs::path install_root() {
-    fs::path d = p8(own_dir());
+    fs::path d = u8_path(own_dir());
     return d.has_filename() ? d : d.parent_path();  // own_dir ends with a separator
 }
 
@@ -394,8 +376,8 @@ fs::path make_work_dir() {
     }
     return {};
 #else
-    std::string t = s8(base / "projecthorizons-update-XXXXXX");
-    return mkdtemp(t.data()) ? p8(t) : fs::path();
+    std::string t = path_utf8(base / "projecthorizons-update-XXXXXX");
+    return mkdtemp(t.data()) ? u8_path(t) : fs::path();
 #endif
 }
 
@@ -410,7 +392,7 @@ bool present(const fs::path& p) {  // exists, even as a broken symlink; a missin
 bool swap_in(const fs::path& root, const std::vector<std::string>& files, bool undo, std::string& error) {
     std::vector<std::string> done;
     for (const std::string& rel : files) {
-        const fs::path dst = root / p8(rel), fresh = root / p8(rel + ".update-new"), old = root / p8(rel + ".update-old");
+        const fs::path dst = root / u8_path(rel), fresh = root / u8_path(rel + ".update-new"), old = root / u8_path(rel + ".update-old");
         if (!present(fresh)) continue;  // already in place (an update finished at start)
         std::error_code ec;
         if (present(dst)) {
@@ -425,7 +407,7 @@ bool swap_in(const fs::path& root, const std::vector<std::string>& files, bool u
             if (!present(dst) && present(old)) fs::rename(old, dst, e2);  // this one's old file back
             if (undo)
                 for (auto it = done.rbegin(); it != done.rend(); ++it)
-                    fs::rename(root / p8(*it + ".update-old"), root / p8(*it), e2);
+                    fs::rename(root / u8_path(*it + ".update-old"), root / u8_path(*it), e2);
             return false;
         }
         done.push_back(rel);
@@ -446,12 +428,12 @@ void install(UpdateInfo u) {
     g_relaunch = own_exe();
     install_stage(UpdateStage::Downloading);
     if (!curl_ok({"--connect-timeout", "15", "--speed-limit", "1024", "--speed-time", "60", "-A",
-                 "ProjectHorizons-launcher", "-o", s8(pkg), u.asset_url}))
+                 "ProjectHorizons-launcher", "-o", path_utf8(pkg), u.asset_url}))
         return fail("download");
     install_stage(UpdateStage::Checking);
     if (file_sha256(pkg) != u.asset_sha256) return fail("checksum");
     install_stage(UpdateStage::Unpacking);
-    const bool unpacked_ok = run_ok({"tar", "-xf", s8(pkg), "-C", s8(unpacked)});  // Windows 10+: bsdtar reads .zip
+    const bool unpacked_ok = run_ok({"tar", "-xf", path_utf8(pkg), "-C", path_utf8(unpacked)});  // Windows 10+: bsdtar reads .zip
     const fs::path top = unpacked / "ProjectHorizons";
     if (!unpacked_ok || !fs::is_directory(top, ec)) return fail("unpack");
     install_stage(UpdateStage::Installing);
@@ -471,7 +453,7 @@ void install(UpdateInfo u) {
             if (ec) break;
             continue;
         }
-        const fs::path fresh = p8(s8(dst) + ".update-new");
+        const fs::path fresh = u8_path(path_utf8(dst) + ".update-new");
         fs::remove(fresh, ec);
         if (link) fs::copy_symlink(it->path(), fresh, ec);
         else fs::copy_file(it->path(), fresh, fs::copy_options::overwrite_existing, ec);
@@ -481,11 +463,11 @@ void install(UpdateInfo u) {
             if (!ec) fs::permissions(fresh, st.permissions(), ec);
             ec.clear();
         }
-        files.push_back(s8(rel));
+        files.push_back(path_utf8(rel));
     }
     auto drop_new = [&] {
         std::error_code e2;
-        for (const std::string& rel : files) fs::remove_all(root / p8(rel + ".update-new"), e2);
+        for (const std::string& rel : files) fs::remove_all(root / u8_path(rel + ".update-new"), e2);
     };
     if (ec) {
         drop_new();
@@ -493,7 +475,7 @@ void install(UpdateInfo u) {
     }
     // 2. The journal, then the renames (a moment): an update stopped there is finished at the next start.
     {
-        const fs::path tmp = p8(s8(journal_path()) + ".tmp");
+        const fs::path tmp = u8_path(path_utf8(journal_path()) + ".tmp");
         std::ofstream j(tmp, std::ios::trunc);
         for (const std::string& rel : files) j << "new " << rel << "\n";
         j.close();
@@ -521,7 +503,7 @@ bool register_discord_url(const std::string& client_id) {
     if (exe.empty()) return false;  // macOS: the app bundle's Info.plist, not here (discord_url.h)
 #if defined(_WIN32)
     const std::wstring key = L"Software\\Classes\\discord-" + std::wstring(client_id.begin(), client_id.end());
-    const std::wstring command = p8(discord_open_command(s8(exe))).wstring();
+    const std::wstring command = u8_path(discord_open_command(path_utf8(exe))).wstring();
     wchar_t have[MAX_PATH * 4 + 32];
     DWORD size = sizeof have;
     if (RegGetValueW(HKEY_CURRENT_USER, (key + L"\\shell\\open\\command").c_str(), nullptr, RRF_RT_REG_SZ, nullptr, have,
@@ -542,12 +524,12 @@ bool register_discord_url(const std::string& client_id) {
 #elif defined(__linux__)
     const fs::path apps = home() / ".local" / "share" / "applications";
     const fs::path file = apps / "io.github.projecthorizons-discord.desktop";
-    const std::string entry = discord_desktop_entry(s8(exe), client_id);
-    if (read_all(file) == entry) return true;
+    const std::string entry = discord_desktop_entry(path_utf8(exe), client_id);
+    if (nx::read_text(file) == entry) return true;
     std::error_code ec;
     fs::create_directories(apps, ec);
     if (!(std::ofstream(file, std::ios::binary) << entry)) return false;
-    run_ok({"update-desktop-database", s8(apps)});
+    run_ok({"update-desktop-database", path_utf8(apps)});
     return run_ok({"xdg-mime", "default", "io.github.projecthorizons-discord.desktop", "x-scheme-handler/discord-" + client_id});
 #else
     return false;
@@ -602,7 +584,7 @@ void update_restart() {
     if (!CreateProcessW(nullptr, cmd.data(), nullptr, nullptr, FALSE, 0, nullptr, nullptr, &si, &pi)) return;
     CloseHandle(pi.hThread), CloseHandle(pi.hProcess);
 #else
-    const std::string exe = s8(g_relaunch);
+    const std::string exe = path_utf8(g_relaunch);
     char* args[] = {const_cast<char*>(exe.c_str()), nullptr};
     pid_t child = 0;
     if (posix_spawn(&child, exe.c_str(), nullptr, nullptr, args, environ) != 0) return;
@@ -620,7 +602,7 @@ void update_cleanup() {
     for (std::string line; std::getline(in, line);) {
         while (!line.empty() && line.back() == '\r') line.pop_back();
         if (line == "done") done = true;
-        else if (line.rfind("new ", 0) == 0 && inside(p8(line.substr(4)))) files.push_back(line.substr(4));
+        else if (line.rfind("new ", 0) == 0 && inside(u8_path(line.substr(4)))) files.push_back(line.substr(4));
     }
     in.close();
     std::string why;
@@ -630,7 +612,7 @@ void update_cleanup() {
     // game running) kept in the journal for the next start.
     std::vector<std::string> left;
     for (const std::string& rel : files) {
-        const fs::path dst = root / p8(rel), old = root / p8(rel + ".update-old"), fresh = root / p8(rel + ".update-new");
+        const fs::path dst = root / u8_path(rel), old = root / u8_path(rel + ".update-old"), fresh = root / u8_path(rel + ".update-new");
         std::error_code e;
         if (!present(dst)) {  // never removed while its place is empty: the old file back, else the new one
             if (present(old)) fs::rename(old, dst, e);

@@ -40,6 +40,8 @@
 
 #include "platform/platform.h"
 #include "saves/save_storage.h"
+#include "util/files.h"
+#include "util/text.h"
 #include "util/zip.h"
 
 namespace fs = std::filesystem;
@@ -55,29 +57,6 @@ constexpr uint64_t kMaxZipBytes = 1ull << 30;  // a save is ~10-40 MB: anything 
 
 // One operation at a time: the settings screen may run them on a worker thread.
 std::mutex g_lock;
-
-fs::path u8(const std::string& s) { return fs::u8path(s); }
-
-std::string utf8(const fs::path& p) {
-    auto s = p.u8string();
-    return std::string(s.begin(), s.end());
-}
-
-std::string lower(std::string s) {
-    for (char& ch : s)
-        if (ch >= 'A' && ch <= 'Z') ch = char(ch - 'A' + 'a');
-    return s;
-}
-
-bool is_dir(const fs::path& p) {
-    std::error_code ec;
-    return fs::is_directory(p, ec);
-}
-
-bool is_file(const fs::path& p) {
-    std::error_code ec;
-    return fs::is_regular_file(p, ec);
-}
 
 bool ends_with_zip(const std::string& s) { return s.size() >= 4 && lower(s.substr(s.size() - 4)) == ".zip"; }
 
@@ -111,6 +90,7 @@ bool flat_save(const fs::path& d, std::string* why) { return save_storage::flat_
 bool copy_tree(const fs::path& src, const fs::path& dst, std::string* error) {
     return save_storage::copy_tree(src, dst, error);
 }
+using save_storage::subdirs;
 void recover() { save_storage::recover(plat::data_root()); }
 
 std::string stamp(const char* fmt) {
@@ -129,21 +109,12 @@ std::string stamp(const char* fmt) {
 // A name that does not exist yet in `dir`: base, base-2, base-3... (two exports or backups in the same second).
 fs::path unique_in(const fs::path& dir, const std::string& base, const std::string& ext = "") {
     std::error_code ec;
-    fs::path p = dir / u8(base + ext);
-    for (int n = 2; fs::exists(p, ec) && n < 1000; ++n) p = dir / u8(base + "-" + std::to_string(n) + ext);
+    fs::path p = dir / u8_path(base + ext);
+    for (int n = 2; fs::exists(p, ec) && n < 1000; ++n) p = dir / u8_path(base + "-" + std::to_string(n) + ext);
     return p;
 }
 
 // ---- recognising a save ----
-
-std::vector<fs::path> subdirs(const fs::path& d) {
-    std::vector<fs::path> v;
-    std::error_code ec;
-    for (fs::directory_iterator it(d, ec), end; !ec && it != end; it.increment(ec))
-        if (it->is_directory(ec)) v.push_back(it->path());
-    std::sort(v.begin(), v.end());
-    return v;
-}
 
 // The island's identity: FNV-1a over its landname.dat.
 uint32_t landname_hash(const fs::path& save) {
@@ -163,35 +134,10 @@ std::string hex8(uint32_t v) {
 // island (a rename starts a new one). The save holds nothing else that tells two islands of the same name apart, so
 // those share a folder; the Saves tab lists every folder, so no backup is ever out of reach.
 fs::path island_dir_for(const fs::path& save) {
-    return backups_root() / u8(island_folder(save) + " " + hex8(landname_hash(save)));
+    return backups_root() / u8_path(island_folder(save) + " " + hex8(landname_hash(save)));
 }
 
 fs::path backups_dir() { return island_dir_for(device_dir()); }
-
-// The save in `d` itself, else the only one one or two levels down (JKSV / Checkpoint keep a folder per backup).
-// A Ryujinx save folder holds 0/ (committed) and maybe 1/ (working copy): 0 wins.
-bool find_root(const fs::path& d, fs::path* root, std::string* why) {
-    std::string own_why;
-    if (flat_save(d, &own_why)) return *root = d, true;
-    if (!is_dir(d)) return set(why, own_why), false;
-    std::vector<fs::path> found;
-    for (const fs::path& a : subdirs(d)) {
-        if (flat_save(a, nullptr)) {
-            found.push_back(a);
-            continue;
-        }
-        for (const fs::path& b : subdirs(a))
-            if (flat_save(b, nullptr)) found.push_back(b);
-    }
-    if (found.size() == 2 && found[0].filename() == "0" && found[1].filename() == "1" &&
-        found[0].parent_path() == found[1].parent_path())
-        found.pop_back();
-    if (found.empty()) return set(why, own_why), false;
-    if (found.size() > 1)
-        return set(why, std::to_string(found.size()) + " saves in this folder: choose one of them"), false;
-    *root = found[0];
-    return true;
-}
 
 // ---- zip ----
 
@@ -225,19 +171,19 @@ bool zip_find_root(const std::vector<zip::Entry>& entries, std::string* prefix, 
 bool zip_extract(const fs::path& zip, const std::vector<zip::Entry>& entries, const std::string& prefix,
                  const fs::path& dest, std::string* error) {
     std::ifstream f(zip, std::ios::binary);
-    if (!f) return set(error, "cannot open " + utf8(zip)), false;
+    if (!f) return set(error, "cannot open " + path_utf8(zip)), false;
     uint64_t total = 0;
     std::string plain;
     for (const zip::Entry& e : entries) {
         if (e.name.compare(0, prefix.size(), prefix) != 0) continue;
         if (!zip::read(f, e, total, kMaxZipBytes, plain, error)) return false;
-        fs::path out = dest / u8(e.name.substr(prefix.size()));
+        fs::path out = dest / u8_path(e.name.substr(prefix.size()));
         std::error_code ec;
         fs::create_directories(out.parent_path(), ec);
         std::ofstream o(out, std::ios::binary | std::ios::trunc);
         o.write(plain.data(), std::streamsize(plain.size()));
         o.close();
-        if (!o) return set(error, "cannot write " + utf8(out)), false;
+        if (!o) return set(error, "cannot write " + path_utf8(out)), false;
     }
     return true;
 }
@@ -248,7 +194,7 @@ bool zip_write(const fs::path& src, const fs::path& zip, std::string* error) {
     std::error_code ec;
     for (fs::recursive_directory_iterator it(src, ec), end; !ec && it != end; it.increment(ec))
         if (it->is_regular_file(ec)) files.push_back(it->path());
-    if (ec) return set(error, "cannot read " + utf8(src) + ": " + ec.message()), false;
+    if (ec) return set(error, "cannot read " + path_utf8(src) + ": " + ec.message()), false;
     std::sort(files.begin(), files.end());
 
     std::tm tm{};
@@ -262,7 +208,7 @@ bool zip_write(const fs::path& src, const fs::path& zip, std::string* error) {
     uint16_t dos_date = uint16_t((std::max(tm.tm_year - 80, 0)) << 9 | (tm.tm_mon + 1) << 5 | tm.tm_mday);
 
     std::ofstream o(zip, std::ios::binary | std::ios::trunc);
-    if (!o) return set(error, "cannot write " + utf8(zip)), false;
+    if (!o) return set(error, "cannot write " + path_utf8(zip)), false;
     std::string central, head, data;
     uint64_t offset = 0;
     for (const fs::path& p : files) {
@@ -270,7 +216,7 @@ bool zip_write(const fs::path& src, const fs::path& zip, std::string* error) {
         std::string name(rel.begin(), rel.end());
         std::ifstream in(p, std::ios::binary);
         data.assign(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
-        if (!in && !in.eof()) return set(error, "cannot read " + utf8(p)), false;
+        if (!in && !in.eof()) return set(error, "cannot read " + path_utf8(p)), false;
         if (data.size() >= 0xFFFFFFFFull || offset >= 0xFFFFFFFFull)
             return set(error, "save too large for a zip"), false;
         uint32_t crc = zip::crc32(data);
@@ -295,7 +241,7 @@ bool zip_write(const fs::path& src, const fs::path& zip, std::string* error) {
     o.write(central.data(), std::streamsize(central.size()));
     o.write(end.data(), std::streamsize(end.size()));
     o.close();
-    if (!o) return set(error, "cannot write " + utf8(zip)), false;
+    if (!o) return set(error, "cannot write " + path_utf8(zip)), false;
     return true;
 }
 
@@ -311,12 +257,12 @@ void migrate_flat_backups() {
     std::error_code ec;
     std::vector<fs::path> flat;
     for (fs::directory_iterator it(backups_root(), ec), end; !ec && it != end; it.increment(ec))
-        if (it->is_directory(ec) && backup_name(utf8(it->path().filename()))) flat.push_back(it->path());
+        if (it->is_directory(ec) && backup_name(path_utf8(it->path().filename()))) flat.push_back(it->path());
     for (const fs::path& p : flat) {
         const fs::path dest = island_dir_for(p) / p.filename();
         fs::create_directories(dest.parent_path(), ec);
         if (!fs::exists(dest, ec)) fs::rename(p, dest, ec);
-        if (ec) log("saves: cannot move the backup %s into its island folder", utf8(p).c_str());
+        if (ec) log("saves: cannot move the backup %s into its island folder", path_utf8(p).c_str());
     }
 }
 
@@ -327,7 +273,7 @@ std::vector<std::string> backups_sorted(const fs::path& dir) {
     std::vector<std::string> v;
     std::error_code ec;
     for (fs::directory_iterator it(dir, ec), end; !ec && it != end; it.increment(ec)) {
-        std::string n = utf8(it->path().filename());
+        std::string n = path_utf8(it->path().filename());
         if (it->is_directory(ec) && backup_name(n)) v.push_back(n);
     }
     // Newest first. Same-second names: "x-2" sorts after "x" and is newer, which descending order also gives,
@@ -360,7 +306,7 @@ std::string backup_locked(std::string* error, bool automatic = false) {
             next = std::max(next, n.size() > 16 && n[15] == '-' ? std::atoi(n.c_str() + 16) : 1);
     fs::path final_path =
         unique_in(bdir, next ? base + "-" + std::to_string(next + 1) : base, automatic ? ".auto" : "");
-    fs::path tmp = u8(utf8(final_path) + ".tmp");
+    fs::path tmp = u8_path(path_utf8(final_path) + ".tmp");
     fs::remove_all(tmp, ec);
     if (!copy_tree(dir, tmp, error)) {
         fs::remove_all(tmp, ec);
@@ -378,13 +324,13 @@ std::string backup_locked(std::string* error, bool automatic = false) {
     }
     for (const fs::path& d : {bdir, backups_root(), user_dir()})
         if (!save_storage::sync_dir(d, error)) return std::string();
-    std::string name = utf8(bdir.filename()) + "/" + utf8(final_path.filename());
+    std::string name = path_utf8(bdir.filename()) + "/" + path_utf8(final_path.filename());
     size_t kept = 0;
     for (const std::string& n : backups_sorted(bdir))
         if (auto_backup(n) == automatic && ++kept > (automatic ? kKeepAutoBackups : kKeepBackups))
-            fs::remove_all(bdir / u8(n), ec);
+            fs::remove_all(bdir / u8_path(n), ec);
     for (fs::directory_iterator it(bdir, ec), end; !ec && it != end; it.increment(ec))
-        if (utf8(it->path().filename()).find(".tmp") != std::string::npos) fs::remove_all(it->path(), ec);
+        if (path_utf8(it->path().filename()).find(".tmp") != std::string::npos) fs::remove_all(it->path(), ec);
     log("saves: backup %s", name.c_str());
     return name;
 }
@@ -395,12 +341,12 @@ std::vector<std::string> all_backups() {
     migrate_flat_backups();
     std::vector<fs::path> dirs;
     for (const fs::path& d : subdirs(backups_root()))
-        if (!backup_name(utf8(d.filename()))) dirs.push_back(d);  // a flat backup that could not be moved
+        if (!backup_name(path_utf8(d.filename()))) dirs.push_back(d);  // a flat backup that could not be moved
     const fs::path current = backups_dir();
     std::stable_partition(dirs.begin(), dirs.end(), [&](const fs::path& d) { return d == current; });
     std::vector<std::string> v;
     for (const fs::path& d : dirs)
-        for (const std::string& n : backups_sorted(d)) v.push_back(utf8(d.filename()) + "/" + n);
+        for (const std::string& n : backups_sorted(d)) v.push_back(path_utf8(d.filename()) + "/" + n);
     return v;
 }
 
@@ -408,7 +354,7 @@ std::vector<std::string> all_backups() {
 bool import_locked(const fs::path& from, std::string* error, bool* changed) {
     const std::string data_root = plat::data_root();
     if (!save_storage::recover(data_root, error)) return false;
-    fs::path staging = u8(utf8(device_dir()) + ".new");
+    fs::path staging = u8_path(path_utf8(device_dir()) + ".new");
     std::error_code ec;
     fs::create_directories(user_dir(), ec);
     fs::remove_all(staging, ec);
@@ -419,7 +365,7 @@ bool import_locked(const fs::path& from, std::string* error, bool* changed) {
         if (!zip_extract(from, entries, prefix, staging, error)) return fs::remove_all(staging, ec), false;
     } else {
         fs::path root;
-        if (!find_root(from, &root, error)) return false;
+        if (!save_storage::find_acnh_save_root(from, &root, error)) return false;
         // Importing the save onto itself would copy it into its own staging copy and then delete it.
         if (fs::equivalent(root, device_dir(), ec)) return set(error, "this is the current save"), false;
         if (!copy_tree(root, staging, error)) return fs::remove_all(staging, ec), false;
@@ -444,14 +390,14 @@ bool import_locked(const fs::path& from, std::string* error, bool* changed) {
             fs::remove_all(staging, ec);
             return set(error, "cannot back up the current save: " + berr), false;
         }
-        copies.push_back(backups_root() / u8(backup));
+        copies.push_back(backups_root() / u8_path(backup));
     }
     const save_storage::Swap swap = save_storage::swap_in(data_root, staging, error);
     if (swap != save_storage::Swap::Unchanged && changed) *changed = true;
     if (swap != save_storage::Swap::Swapped) return fs::remove_all(staging, ec), false;
     std::string left;
     if (!save_storage::settle_old(data_root, copies, &left)) log("saves: %s", left.c_str());  // the next start does
-    log("saves: imported %s", utf8(from).c_str());
+    log("saves: imported %s", path_utf8(from).c_str());
     return true;
 }
 
@@ -468,7 +414,7 @@ fs::path home() {
 #else
     std::string h = env("HOME");
 #endif
-    return h.empty() ? fs::path() : u8(h);
+    return h.empty() ? fs::path() : u8_path(h);
 }
 
 struct Scan {
@@ -481,8 +427,8 @@ struct Scan {
         fs::path c = fs::weakly_canonical(p, ec);
         if (ec) c = p;
         if (!own.empty() && fs::equivalent(c, own, ec)) return;
-        if (!seen.insert(utf8(c)).second) return;
-        out.push_back({label, utf8(p)});
+        if (!seen.insert(path_utf8(c)).second) return;
+        out.push_back({label, path_utf8(p)});
     }
 };
 
@@ -534,7 +480,7 @@ void add_newest_backup(Scan& s, const fs::path& title_dir, const std::string& la
         fs::file_time_type t;
         if (is_dir(p) && flat_save(p, nullptr))
             t = mtime(p / "main.dat");
-        else if (fs::is_regular_file(p, ec) && ends_with_zip(utf8(p.filename())) && zip_is_save(p))
+        else if (fs::is_regular_file(p, ec) && ends_with_zip(path_utf8(p.filename())) && zip_is_save(p))
             t = mtime(p);
         else
             return false;
@@ -553,12 +499,12 @@ void add_newest_backup(Scan& s, const fs::path& title_dir, const std::string& la
 // sdmc:/JKSV/<title name>/ and sdmc:/switch/Checkpoint/saves/0x<title id> <title name>/ on a mounted volume.
 void scan_volume(Scan& s, const fs::path& v, const std::string& name) {
     for (const fs::path& t : subdirs(v / "JKSV")) {
-        std::string n = lower(utf8(t.filename()));
+        std::string n = lower(path_utf8(t.filename()));
         if (n.find("animal crossing") != std::string::npos || n.find(lower(kTitle)) != std::string::npos)
             add_newest_backup(s, t, "JKSV (" + name + ")");
     }
     for (const fs::path& t : subdirs(v / "switch" / "Checkpoint" / "saves"))
-        if (lower(utf8(t.filename())).rfind("0x" + lower(kTitle), 0) == 0)
+        if (lower(path_utf8(t.filename())).rfind("0x" + lower(kTitle), 0) == 0)
             add_newest_backup(s, t, "Checkpoint (" + name + ")");
 }
 
@@ -580,12 +526,12 @@ std::vector<fs::path> volumes() {
 #else
     std::string user = env("USER");
     if (!user.empty()) {
-        for (const fs::path& p : subdirs(u8("/media/" + user))) v.push_back(p);
-        for (const fs::path& p : subdirs(u8("/run/media/" + user))) v.push_back(p);
+        for (const fs::path& p : subdirs(u8_path("/media/" + user))) v.push_back(p);
+        for (const fs::path& p : subdirs(u8_path("/run/media/" + user))) v.push_back(p);
     }
     for (const char* base : {"/media", "/mnt"})
         for (const fs::path& p : subdirs(base))
-            if (utf8(p.filename()) != user) v.push_back(p);
+            if (path_utf8(p.filename()) != user) v.push_back(p);
 #endif
     return v;
 }
@@ -619,9 +565,9 @@ void scan_recomps(Scan& s) {
     if (h.empty()) return;
     for (const char* sub : {"", "Downloads", "Desktop", "Documents", "Games", "Applications", "Projects"})
         for (const fs::path& d : subdirs(*sub ? h / sub : h)) {
-            if (lower(utf8(d.filename())).find("acnh") == std::string::npos) continue;
+            if (lower(path_utf8(d.filename())).find("acnh") == std::string::npos) continue;
             fs::path p = d / "private" / "acnh" / "user" / "device_save";
-            if (flat_save(p, nullptr)) s.add("Project Horizons (" + utf8(d.filename()) + ")", p);
+            if (flat_save(p, nullptr)) s.add("Project Horizons (" + path_utf8(d.filename()) + ")", p);
         }
 }
 
@@ -634,14 +580,14 @@ void scan_acnh_recomp(Scan& s) {
 #if defined(_WIN32)
     std::string local = env("LOCALAPPDATA"), roaming = env("APPDATA");
     fs::path install = local.empty() ? (h.empty() ? fs::path() : h / "AppData" / "Local" / "ACNHRecomp")
-                                     : u8(local) / "ACNHRecomp";
-    fs::path pref = roaming.empty() ? fs::path() : u8(roaming) / "ACNHRecomp";
+                                     : u8_path(local) / "ACNHRecomp";
+    fs::path pref = roaming.empty() ? fs::path() : u8_path(roaming) / "ACNHRecomp";
 #elif defined(__APPLE__)
     fs::path install = h.empty() ? fs::path() : h / "Library" / "Application Support" / "ACNHRecomp", pref = install;
 #else
     std::string data = env("XDG_DATA_HOME");
-    if (data.empty() && !h.empty()) data = utf8(h / ".local" / "share");
-    fs::path install = data.empty() ? fs::path() : u8(data) / "ACNHRecomp", pref = install;
+    if (data.empty() && !h.empty()) data = path_utf8(h / ".local" / "share");
+    fs::path install = data.empty() ? fs::path() : u8_path(data) / "ACNHRecomp", pref = install;
 #endif
     std::vector<fs::path> roots;
     if (!pref.empty()) {
@@ -656,7 +602,7 @@ void scan_acnh_recomp(Scan& s) {
                 return v;
             };
             if (trim(line.substr(0, eq)) == "game")
-                if (std::string g = trim(line.substr(eq + 1)); !g.empty()) roots.push_back(u8(g));
+                if (std::string g = trim(line.substr(eq + 1)); !g.empty()) roots.push_back(u8_path(g));
         }
     }
     // Older copies played from the install dir itself.
@@ -665,7 +611,7 @@ void scan_acnh_recomp(Scan& s) {
         // The island in play is also in its profile, often older: the profile's id tells the two apart.
         std::vector<std::pair<fs::path, std::string>> saves{{r / "user" / "device_save", ""}};
         for (const fs::path& p : subdirs(r / "user" / "profiles"))
-            saves.push_back({p / "device_save", ", profile " + utf8(p.filename())});
+            saves.push_back({p / "device_save", ", profile " + path_utf8(p.filename())});
         for (const auto& [p, profile] : saves) {
             if (!flat_save(p, nullptr)) continue;
             std::string island = save_storage::island_display_name(p);
@@ -678,7 +624,7 @@ void scan_acnh_recomp(Scan& s) {
 
 std::string save_dir() {
     try {
-        return utf8(device_dir());
+        return path_utf8(device_dir());
     } catch (...) {
         return std::string();
     }
@@ -720,16 +666,16 @@ std::vector<Found> detect_emulator_saves() {
         if (ec) s.own.clear();
         fs::path h = home();
 #if defined(_WIN32)
-        if (std::string a = env("APPDATA"); !a.empty()) scan_emu_base(s, u8(a), "");
+        if (std::string a = env("APPDATA"); !a.empty()) scan_emu_base(s, u8_path(a), "");
 #elif defined(__APPLE__)
         if (!h.empty()) scan_emu_base(s, h / "Library" / "Application Support", "");
 #else
         // yuzu and forks use XDG_DATA_HOME, Ryujinx XDG_CONFIG_HOME (its ApplicationData folder): look in both.
         std::string data = env("XDG_DATA_HOME"), config = env("XDG_CONFIG_HOME");
-        if (data.empty() && !h.empty()) data = utf8(h / ".local" / "share");
-        if (config.empty() && !h.empty()) config = utf8(h / ".config");
-        if (!data.empty()) scan_emu_base(s, u8(data), "");
-        if (!config.empty()) scan_emu_base(s, u8(config), "");
+        if (data.empty() && !h.empty()) data = path_utf8(h / ".local" / "share");
+        if (config.empty() && !h.empty()) config = path_utf8(h / ".config");
+        if (!data.empty()) scan_emu_base(s, u8_path(data), "");
+        if (!config.empty()) scan_emu_base(s, u8_path(config), "");
         // Flatpak apps keep theirs in ~/.var/app/<app id>/{data,config}/ (org.yuzu_emu.yuzu, org.ryujinx.Ryujinx,
         // io.github.ryubing.Ryujinx...): every app is checked, so app ids we do not know are found too.
         if (!h.empty())
@@ -741,7 +687,7 @@ std::vector<Found> detect_emulator_saves() {
         scan_recomps(s);
         scan_acnh_recomp(s);
         for (const fs::path& v : volumes())
-            scan_volume(s, v, v.filename().empty() ? utf8(v) : utf8(v.filename()));
+            scan_volume(s, v, v.filename().empty() ? path_utf8(v) : path_utf8(v.filename()));
         return s.out;
     } catch (...) {
         return {};
@@ -750,14 +696,14 @@ std::vector<Found> detect_emulator_saves() {
 
 bool looks_like_acnh_save(const std::string& dir, std::string* why) {
     try {
-        fs::path p = u8(dir);
+        fs::path p = u8_path(dir);
         if (is_file(p)) {
             std::vector<zip::Entry> entries;
             std::string prefix;
             return zip::list(p, entries, why) && zip_find_root(entries, &prefix, why);
         }
         fs::path root;
-        return find_root(p, &root, why);
+        return save_storage::find_acnh_save_root(p, &root, why);
     } catch (...) {
         set(why, "cannot read this folder");
         return false;
@@ -767,7 +713,7 @@ bool looks_like_acnh_save(const std::string& dir, std::string* why) {
 bool import_save(const std::string& from, std::string* error, bool* changed) {
     try {
         std::lock_guard lk(g_lock);
-        return import_locked(u8(from), error, changed);
+        return import_locked(u8_path(from), error, changed);
     } catch (...) {
         set(error, "unexpected error");
         return false;
@@ -778,10 +724,10 @@ bool unpack_save(const std::string& zip, const std::string& to, std::string* err
     try {
         std::vector<zip::Entry> entries;
         std::string prefix;
-        if (!zip::list(u8(zip), entries, error) || !zip_find_root(entries, &prefix, error)) return false;
-        const fs::path dest = u8(to);
+        if (!zip::list(u8_path(zip), entries, error) || !zip_find_root(entries, &prefix, error)) return false;
+        const fs::path dest = u8_path(to);
         std::error_code ec;
-        if (!zip_extract(u8(zip), entries, prefix, dest, error)) return fs::remove_all(dest, ec), false;
+        if (!zip_extract(u8_path(zip), entries, prefix, dest, error)) return fs::remove_all(dest, ec), false;
         if (save_storage::check_save(dest) == save_storage::Save::Whole) return true;
         fs::remove_all(dest, ec);
         return set(error, "the save in the zip can't be read"), false;
@@ -798,11 +744,11 @@ bool export_save(const std::string& to, std::string* written, std::string* error
         fs::path src = device_dir();
         if (!flat_save(src, error)) return set(error, "no save to export"), false;
         std::error_code ec;
-        fs::path dest = u8(to);
+        fs::path dest = u8_path(to);
         if (ends_with_zip(to)) {
             if (dest.has_parent_path() && !is_dir(dest.parent_path()))
-                return set(error, "folder not found: " + utf8(dest.parent_path())), false;
-            fs::path tmp = u8(to + ".tmp");
+                return set(error, "folder not found: " + path_utf8(dest.parent_path())), false;
+            fs::path tmp = u8_path(to + ".tmp");
             if (!zip_write(src, tmp, error)) return fs::remove(tmp, ec), false;
             fs::rename(tmp, dest, ec);
             if (ec) return fs::remove(tmp, ec), set(error, "cannot write " + to), false;
@@ -810,15 +756,15 @@ bool export_save(const std::string& to, std::string* written, std::string* error
             fs::create_directories(dest, ec);
             if (!is_dir(dest)) return set(error, "cannot create " + to), false;
             fs::path final_path = unique_in(dest, "ACNH-" + stamp("%Y%m%d-%H%M%S"));
-            fs::path tmp = u8(utf8(final_path) + ".partial");
+            fs::path tmp = u8_path(path_utf8(final_path) + ".partial");
             fs::remove_all(tmp, ec);
             if (!copy_tree(src, tmp, error)) return fs::remove_all(tmp, ec), false;
             fs::rename(tmp, final_path, ec);
-            if (ec) return fs::remove_all(tmp, ec), set(error, "cannot finish " + utf8(final_path)), false;
+            if (ec) return fs::remove_all(tmp, ec), set(error, "cannot finish " + path_utf8(final_path)), false;
             dest = final_path;
         }
-        set(written, utf8(dest));
-        log("saves: exported to %s", utf8(dest).c_str());
+        set(written, path_utf8(dest));
+        log("saves: exported to %s", path_utf8(dest).c_str());
         return true;
     } catch (...) {
         set(error, "unexpected error");
@@ -837,7 +783,7 @@ std::string backup_now(std::string* error, bool automatic) {
     }
 }
 
-std::string backups_folder() { return utf8(backups_dir()); }
+std::string backups_folder() { return path_utf8(backups_dir()); }
 
 std::vector<std::string> list_backups() {
     try {
@@ -858,7 +804,7 @@ static bool backup_path(const std::string& name, fs::path& p, std::string* error
     if (folder.empty() || folder == "." || folder == ".." || backup.find('/') != std::string::npos ||
         name.find_first_of("\\:") != std::string::npos || !backup_name(backup))
         return set(error, "invalid backup name"), false;
-    p = backups_root() / u8(folder) / u8(backup);
+    p = backups_root() / u8_path(folder) / u8_path(backup);
     if (!is_dir(p)) return set(error, "backup not found: " + name), false;
     return true;
 }
@@ -881,7 +827,7 @@ bool zip_backup(const std::string& name, const std::string& zip, std::string* er
     try {
         std::lock_guard lk(g_lock);  // the pruning cannot delete it while it is read
         fs::path p;
-        return backup_path(name, p, error) && zip_write(p, u8(zip), error);
+        return backup_path(name, p, error) && zip_write(p, u8_path(zip), error);
     } catch (...) {
         set(error, "unexpected error");
         return false;

@@ -22,6 +22,7 @@
 
 #include "platform/platform.h"
 #include "types/pl.h"
+#include "util/files.h"
 
 namespace nx {
 
@@ -30,21 +31,6 @@ namespace {
 struct Font {
     uint64_t addr = 0, size = 0;  // header + data, in guest memory
 };
-
-std::vector<uint8_t> read_file(const std::string& path) {
-    std::vector<uint8_t> v;
-    FILE* f = plat::fopen_utf8(path, "rb");
-    if (!f) return v;
-    plat::fseek64(f, 0, SEEK_END);
-    int64_t n = plat::ftell64(f);
-    plat::fseek64(f, 0, SEEK_SET);
-    if (n > 0) {
-        v.resize(size_t(n));
-        v.resize(std::fread(v.data(), 1, v.size(), f));
-    }
-    std::fclose(f);
-    return v;
-}
 
 #if defined(__linux__) && !defined(__ANDROID__)
 bool is_ttf(const std::string& p) {
@@ -154,8 +140,7 @@ const Font& font(uint32_t type) {
 #endif
     std::vector<uint8_t> ttf;
     for (const auto& path : candidates) {
-        ttf = read_file(path);
-        if (!ttf.empty()) {
+        if (read_file(u8_path(path), ttf) && !ttf.empty()) {
             log("pl: shared font %u <- %s (%zu bytes)", type, path.c_str(), ttf.size());
             break;
         }

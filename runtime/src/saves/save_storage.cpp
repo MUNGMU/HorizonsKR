@@ -35,16 +35,6 @@ void set_err(std::string* out, const std::string& v) {
     if (out) *out = v;
 }
 
-bool is_dir(const fs::path& p) {
-    std::error_code ec;
-    return fs::is_directory(p, ec);
-}
-
-bool is_file(const fs::path& p) {
-    std::error_code ec;
-    return fs::is_regular_file(p, ec);
-}
-
 bool remove_all_quiet(const fs::path& p) {
     std::error_code ec;
     fs::remove_all(p, ec);
@@ -52,17 +42,6 @@ bool remove_all_quiet(const fs::path& p) {
 }
 
 }  // namespace
-
-fs::path u8_path(const std::string& s) { return fs::u8path(s); }
-
-std::string path_utf8(const fs::path& p) {
-    try {
-        auto s = p.u8string();
-        return std::string(s.begin(), s.end());
-    } catch (...) {  // Windows: a name that isn't text
-        return std::string();
-    }
-}
 
 fs::path user_dir(const std::string& data_root) { return u8_path(data_root) / "user"; }
 

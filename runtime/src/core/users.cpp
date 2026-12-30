@@ -14,6 +14,7 @@
 #include "platform/platform.h"
 #include "saves/save_storage.h"
 #include "saves/save_unlink.h"
+#include "util/files.h"
 
 namespace nx {
 
@@ -30,8 +31,8 @@ bool g_have_last = false;
 UserInfo g_representative;  // the user of the island's first resident, when there is one
 std::vector<save_unlink::Resident> g_island;
 
-std::filesystem::path users_path() { return std::filesystem::u8path(plat::data_root()) / "users.txt"; }
-std::filesystem::path next_path() { return std::filesystem::u8path(plat::data_root()) / "user" / "next_user.txt"; }
+std::filesystem::path users_path() { return u8_path(plat::data_root()) / "users.txt"; }
+std::filesystem::path next_path() { return u8_path(plat::data_root()) / "user" / "next_user.txt"; }
 
 std::string hex_uid(uint64_t lo, uint64_t hi) {
     char b[40];

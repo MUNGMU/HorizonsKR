@@ -29,6 +29,7 @@
 #include "diag/bug_report.h"
 #include "platform/platform.h"
 #include "platform/platform_sdl.h"
+#include "util/files.h"
 
 namespace nx {
 void boot();
@@ -204,7 +205,7 @@ uint64_t thread_cpu_ns() {
 // ---- files and output -----------------------------------------------------------------------------------------
 
 FILE* fopen_utf8(const std::string& path, const char* mode) {
-    std::wstring wp = std::filesystem::u8path(path).wstring();
+    std::wstring wp = u8_path(path).wstring();
     std::wstring wm(mode, mode + std::strlen(mode));
     return _wfopen(wp.c_str(), wm.c_str());
 }
@@ -219,7 +220,7 @@ uint64_t read_at(FILE* f, int64_t off, void* buf, uint64_t size) {
 }
 bool make_dirs(const std::string& path) {
     std::error_code ec;
-    std::filesystem::create_directories(std::filesystem::u8path(path), ec);
+    std::filesystem::create_directories(u8_path(path), ec);
     return !ec;
 }
 

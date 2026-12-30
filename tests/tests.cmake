@@ -75,10 +75,11 @@ nx_test(input/glyph_font BY_HAND INCLUDES "${NX_GEN_INC}" LIBS libzstd_static
 # ---- launcher ----
 nx_test(launcher/android_folder INCLUDES launcher)
 nx_test(launcher/discord_url INCLUDES launcher)
-nx_test(launcher/launcher_ini SOURCES launcher/ini.cpp INCLUDES launcher)
+nx_test(launcher/launcher_ini SOURCES launcher/ini.cpp launcher/save_log_stub.cpp INCLUDES launcher LIBS nx_save_storage)
 nx_test(launcher/launcher_nav INCLUDES launcher)
 nx_test(launcher/launcher_touch INCLUDES launcher)
-nx_test(launcher/prep_picks SOURCES launcher/prep_picks.cpp launcher/ini.cpp INCLUDES launcher)
+nx_test(launcher/prep_picks SOURCES launcher/prep_picks.cpp launcher/ini.cpp launcher/save_log_stub.cpp INCLUDES launcher
+        LIBS nx_save_storage)
 nx_test(launcher/shortcut INCLUDES launcher)
 nx_test(launcher/update_url INCLUDES launcher)
 find_package(Python3 COMPONENTS Interpreter QUIET)

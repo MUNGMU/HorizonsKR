@@ -34,6 +34,7 @@
 #include "nvn/vk/nvn_vk.h"
 #include "platform/platform.h"
 #include "saves/save_storage.h"
+#include "util/files.h"
 
 namespace nx {
 
@@ -42,19 +43,9 @@ namespace {
 using namespace nx::nvn;
 using namespace nx::vk;
 
-std::string read_text(const std::string& path) {
-    std::string out;
-    if (FILE* f = plat::fopen_utf8(path, "rb")) {
-        char buf[1 << 16];
-        for (size_t n; (n = std::fread(buf, 1, sizeof buf, f)) > 0;) out.append(buf, n);
-        std::fclose(f);
-    }
-    return out;
-}
-
 std::vector<std::vector<std::string>> read_tsv(const std::string& path) {  // rows after the header
     std::vector<std::vector<std::string>> rows;
-    std::istringstream in(read_text(path));
+    std::istringstream in(read_text(u8_path(path)));
     std::string line;
     for (bool header = true; std::getline(in, line); header = false) {
         if (header || line.empty()) continue;
@@ -137,7 +128,7 @@ int pipeline_builder_main() {
         return 1;
     }
     const std::string programs_path = root + "/spirv/programs.tsv", compute_path = root + "/spirv/compute.tsv";
-    const std::string programs_text = read_text(programs_path);
+    const std::string programs_text = read_text(u8_path(programs_path));
     if (programs_text.empty()) {
         // A game folder prepared before the shader tool wrote it: the next preparation does.
         log("pipeline builder: no %s: prepare the game folder again to build every program", programs_path.c_str());
@@ -145,10 +136,10 @@ int pipeline_builder_main() {
     auto digest = [](std::string_view s) {
         return std::to_string(hash_bytes(reinterpret_cast<const unsigned char*>(s.data()), s.size()));
     };
-    const Stamp now = {base_stamp(programs_text, read_text(compute_path), digest),
+    const Stamp now = {base_stamp(programs_text, read_text(u8_path(compute_path)), digest),
                        read_text(pipeline_cache_sibling(".keys"))};
     const std::string stamp_path = pipeline_cache_sibling(".built");
-    const Stamp::Built last = Stamp::parse(read_text(stamp_path));
+    const Stamp::Built last = Stamp::parse(read_text(u8_path(stamp_path)));
     const size_t nrecs = now.records();
     const bool everything = last.base != now.base;
     // .keys is only appended to (warm_save): the records the last build had, unchanged, are in the cache already.
@@ -232,7 +223,7 @@ int pipeline_builder_main() {
         if (at - saved > 60'000'000'000ull) saved = at, pipeline_cache_save_now();
     });
     pipeline_cache_save_now();
-    save_storage::write_whole(std::filesystem::u8path(stamp_path), now.text(digest(now.prefix(nrecs)), nrecs));
+    save_storage::write_whole(u8_path(stamp_path), now.text(digest(now.prefix(nrecs)), nrecs));
     write_progress(progress_path, 2, 1, 1);
     log("pipeline builder: done in %.1f s", double(plat::monotonic_ns() - t0) / 1e9);
     return 0;

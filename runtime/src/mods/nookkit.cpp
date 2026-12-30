@@ -32,7 +32,9 @@
 // An integer is an Int (an Int64 past 32 bits), a number with a point or an exponent a Float.
 #include "mods/nookkit.h"
 #include "net/online_flows.h"
+#include "util/files.h"
 #include "util/json.h"
+#include "util/text.h"
 #include "util/zip.h"
 
 #include <zstd.h>
@@ -84,11 +86,6 @@ void put_utf16(std::u16string& out, std::string_view s) {
             out += char16_t(cp);
         }
     }
-}
-
-std::string trim(std::string_view s) {
-    size_t a = s.find_first_not_of(" \t\r\n"), b = s.find_last_not_of(" \t\r\n");
-    return a == std::string_view::npos ? std::string() : std::string(s.substr(a, b - a + 1));
 }
 
 bool from_hex(const std::string& hex, std::string& out) {
@@ -1194,7 +1191,7 @@ std::vector<std::pair<std::string, fs::path>> json_files(const char* kind) {
     std::set<std::string> seen;  // a file name another (higher) mod already has: hidden, as in LayeredFS
     std::vector<std::pair<std::string, fs::path>> order;
     for (const std::string& root : romfs_mod_roots()) {
-        fs::path dir = fs::u8path(root) / "NookKit" / kind;
+        fs::path dir = u8_path(root) / "NookKit" / kind;
         std::error_code ec;
         if (!fs::is_directory(dir, ec)) continue;
         std::vector<fs::path> jsons;

@@ -22,6 +22,7 @@
 #include "platform/platform.h"
 #include "saves/save_storage.h"
 #include "types/hid.h"
+#include "util/files.h"
 
 namespace nx::nvn {
 float uw_factor();  // nvn_ultrawide.cpp: the picture's aspect over 16:9
@@ -113,7 +114,7 @@ void poll_live(std::vector<Scripted>& script) {
     // driver waits for its input to have played out in game frames, whatever the frame rate.
     static const bool frame_file = std::getenv("NX_LIVE_FRAME") != nullptr;
     if (frame_file) {
-        static const auto out = std::filesystem::u8path(data_root() + "/live_frame");
+        static const auto out = u8_path(data_root() + "/live_frame");
         save_storage::write_whole(out, std::to_string(g_frame.load()) + "\n");
     }
     if (!live_files()) return;

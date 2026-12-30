@@ -19,7 +19,6 @@
 namespace nx::prepare {
 
 namespace fs = std::filesystem;
-using detail::lower;
 using detail::str;
 using detail::u8;
 
@@ -290,13 +289,13 @@ bool read_pak_index(const fs::path& p, std::map<std::string, uint64_t>& files) {
     std::unique_ptr<FILE, int (*)(FILE*)> hold(f, std::fclose);
     uint8_t h[12];
     if (std::fread(h, 1, 12, f) != 12 || std::memcmp(h, "NXRP\x01\0\0\0", 8) != 0) return false;
-    const uint32_t count = detail::rd32(h + 8);
+    const uint32_t count = nx::rd32(h + 8);
     for (uint32_t i = 0; i < count; i++) {
         uint8_t len[2], tail[16];
         if (std::fread(len, 1, 2, f) != 2) return false;
         std::string path(size_t(len[0] | len[1] << 8), '\0');
         if (std::fread(path.data(), 1, path.size(), f) != path.size() || std::fread(tail, 1, 16, f) != 16) return false;
-        files[path] = detail::rd64(tail + 8);
+        files[path] = nx::rd64(tail + 8);
     }
     return true;
 }
@@ -705,12 +704,12 @@ private:
 
     // main.npdm's bytes (empty: unreadable): whose program this is.
     void check_npdm(const std::vector<uint8_t>& d, const std::string& path) {
-        const uint32_t aci = d.size() >= 0x80 ? detail::rd32(d.data() + 0x70) : 0;
+        const uint32_t aci = d.size() >= 0x80 ? nx::rd32(d.data() + 0x70) : 0;
         if (d.size() < 0x80 || std::memcmp(d.data(), "META", 4) != 0 || uint64_t(aci) + 0x18 > d.size() ||
             std::memcmp(d.data() + aci, "ACI0", 4) != 0) {
             add("prepare.exefs.npdm_invalid", {}, path);
         } else {
-            r_.program_id = detail::rd64(d.data() + aci + 0x10);
+            r_.program_id = nx::rd64(d.data() + aci + 0x10);
             if (r_.program_id != kAcnhProgramId) add("prepare.exefs.other_game", {hex16(r_.program_id)}, path);
         }
     }

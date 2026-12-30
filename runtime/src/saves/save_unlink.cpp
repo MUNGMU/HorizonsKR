@@ -38,6 +38,8 @@
 #include "platform/platform.h"
 #include "saves/save_storage.h"
 #include "saves/saves.h"
+#include "util/bytes.h"
+#include "util/files.h"
 
 #if defined(_WIN32)
 #include <windows.h>
@@ -88,7 +90,6 @@ constexpr size_t kResidents = 0x1e34c0;
 std::mutex g_mu;
 std::string g_last;  // under g_mu
 
-uint32_t rd32(const uint8_t* p) { return uint32_t(p[0]) | uint32_t(p[1]) << 8 | uint32_t(p[2]) << 16 | uint32_t(p[3]) << 24; }
 void wr32(uint8_t* p, uint32_t v) { p[0] = uint8_t(v), p[1] = uint8_t(v >> 8), p[2] = uint8_t(v >> 16), p[3] = uint8_t(v >> 24); }
 
 uint32_t murmur3(const uint8_t* p, size_t n) {  // 32-bit, seed 0; n is a multiple of 4 for every region
@@ -144,13 +145,6 @@ bool crypt(const Bytes& header, Bytes& data) {
     return ok;
 }
 
-bool read_file(const fs::path& p, Bytes& out) {
-    std::ifstream f(p, std::ios::binary);
-    if (!f) return false;
-    out.assign(std::istreambuf_iterator<char>(f), {});
-    return true;
-}
-
 bool write_file(const fs::path& p, const Bytes& data) {
     return save_storage::write_whole(p, std::string_view(reinterpret_cast<const char*>(data.data()), data.size()));
 }
@@ -204,9 +198,9 @@ std::string backup_unaltered(const fs::path& dir, std::string& error) {
     char when[32];
     std::strftime(when, sizeof when, "%Y-%m-%d %H-%M-%S", &tm);
     const fs::path root = save_storage::user_dir(plat::data_root()) / "backups" / "save-link-fix";
-    fs::path dst = root / fs::u8path(island + " " + when);
+    fs::path dst = root / u8_path(island + " " + when);
     std::error_code ec;
-    for (int n = 2; fs::exists(dst, ec) && n < 100; n++) dst = root / fs::u8path(island + " " + when + " (" + std::to_string(n) + ")");
+    for (int n = 2; fs::exists(dst, ec) && n < 100; n++) dst = root / u8_path(island + " " + when + " (" + std::to_string(n) + ")");
     fs::path tmp = dst;
     tmp += ".tmp";
     fs::create_directories(root, ec);
@@ -239,7 +233,7 @@ bool island_record(const uint8_t* p) {
 std::vector<Resident> residents(const std::string& device_save) {
     std::vector<Resident> out;
     Pair main;
-    if (!open_pair(main, fs::u8path(device_save), "main", kMainSize, kMain).empty()) return out;
+    if (!open_pair(main, u8_path(device_save), "main", kMainSize, kMain).empty()) return out;
     for (int k = 0; k < 8; k++) {
         ResidentRecord r;
         std::memcpy(&r, main.data.data() + kResidents + k * sizeof r, sizeof r);
@@ -251,7 +245,7 @@ std::vector<Resident> residents(const std::string& device_save) {
 }
 
 bool unlink(const std::string& device_save, std::string& message) {
-    const fs::path dir = fs::u8path(device_save);
+    const fs::path dir = u8_path(device_save);
     Pair main;
     if (std::string why = open_pair(main, dir, "main", kMainSize, kMain); !why.empty()) return message = why, false;
 
@@ -314,7 +308,7 @@ bool unlink(const std::string& device_save, std::string& message) {
     message = "Unlinked " + std::to_string(unlinked) + (unlinked == 1 ? " resident" : " residents") +
               " from the old online account" + (island_linked ? " and the island from NookLink" : "") +
               ". The next time the game goes online it links the save again. The unaltered save is in "
-              "backups/save-link-fix/" + save_storage::path_utf8(fs::u8path(backup).filename()) + ".";
+              "backups/save-link-fix/" + save_storage::path_utf8(u8_path(backup).filename()) + ".";
     return true;
 }
 

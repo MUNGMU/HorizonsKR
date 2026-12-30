@@ -12,6 +12,8 @@
 #include <string_view>
 #include <unordered_map>
 
+#include "util/text.h"
+
 #if defined(NX_HAVE_SDL3)
 #include <SDL3/SDL_locale.h>
 #include <SDL3/SDL_stdinc.h>
@@ -2949,12 +2951,6 @@ const std::unordered_map<std::string_view, Texts>& index() {
 
 // An int, not the code string: tr() can run on another thread while the menu switches language.
 std::atomic<size_t> g_current{0};
-
-std::string lower(std::string_view s) {
-    std::string r(s);
-    for (char& c : r) c = char(std::tolower(static_cast<unsigned char>(c)));
-    return r;
-}
 
 int find_code(std::string_view code) {
     for (size_t l = 0; l < kLanguageCount; l++)

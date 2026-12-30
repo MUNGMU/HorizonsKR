@@ -209,6 +209,9 @@ int main() {
         std::ifstream f(other / "config.ini");
         const std::string now((std::istreambuf_iterator<char>(f)), {});
         CHECK(now.find("volume = 40") != std::string::npos && now.find("mods = cool") != std::string::npos);
+        // two lists: the last counts, as it does for the game (config.cpp)
+        put(other / "config.ini", "[game]\nmods = cool\nmods = none\n");
+        CHECK(!nx::mod_manager::list_mods(other.string())[0].enabled);
     }
 
     // Script mods: the .luau files and the romfs/ of main.luau's folder, not enabled.

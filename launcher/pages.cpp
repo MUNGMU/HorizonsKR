@@ -64,6 +64,7 @@
 
 #include "ui/i18n.h"
 #include "ui/theme.h"
+#include "util/files.h"
 
 
 namespace launcher {
@@ -1642,7 +1643,7 @@ void report_rows() {
     text_small(trf("report.done", shown).c_str());
     if (!kPhone) {
         if (button(tr("report.show"), kWhite)) {
-            const auto dir = std::filesystem::u8path(shown).parent_path().u8string();
+            const auto dir = nx::u8_path(shown).parent_path().u8string();
             open_folder(std::string(dir.begin(), dir.end()));
         }
         ImGui::SameLine();

@@ -12,7 +12,6 @@
 
 namespace nx::prepare {
 
-using detail::rd32;
 
 namespace {
 

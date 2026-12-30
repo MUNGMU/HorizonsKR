@@ -8,10 +8,15 @@
 #include <string_view>
 #include <vector>
 
+#include "util/files.h"
+
 namespace nx::save_storage {
 
-std::filesystem::path u8_path(const std::string& s);
-std::string path_utf8(const std::filesystem::path& p);
+using nx::path_utf8;
+using nx::u8_path;
+
+// The folders in `d`, sorted; none when it can't be listed.
+std::vector<std::filesystem::path> subdirs(const std::filesystem::path& d);
 
 std::filesystem::path user_dir(const std::string& data_root);
 std::filesystem::path device_dir(const std::string& data_root);

@@ -48,6 +48,7 @@
 #include "Fredoka-600.inc"  // CMakeLists.txt: assets/fonts compiled in
 #include "Nunito-700.inc"
 #include "Lucide-launcher.inc"
+#include "util/files.h"
 
 namespace nx::nvn {
 std::mutex& vk_queue_mutex();  // nvn_vk.cpp: held around every use of the game's queue
@@ -349,7 +350,7 @@ void build_fonts(float scale) {
     // the text's place.
     const std::string user_font = plat::data_root() + "/fonts/ui.ttf";
     std::error_code ec;
-    const bool own = std::filesystem::is_regular_file(std::filesystem::u8path(user_font), ec);
+    const bool own = std::filesystem::is_regular_file(u8_path(user_font), ec);
     theme_set_embedded_fonts(own ? nullptr : kNunito_700, own ? 0 : int(sizeof kNunito_700), kFredoka_600,
                              int(sizeof kFredoka_600));
     theme_set_embedded_icons(kLucide_launcher, int(sizeof kLucide_launcher));

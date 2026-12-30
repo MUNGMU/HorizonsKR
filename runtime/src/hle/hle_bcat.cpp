@@ -30,6 +30,7 @@
 
 #include "net/rustendo.h"
 #include "platform/platform.h"
+#include "util/files.h"
 
 namespace nx {
 
@@ -61,7 +62,7 @@ std::map<uint64_t, std::pair<std::string, File>> g_files;  // DeliveryCacheFile 
 fs::path cache_dir() {
     char id[17];
     std::snprintf(id, sizeof id, "%016llx", (unsigned long long)rustendo::kAcnhTitleId);
-    return fs::u8path(plat::data_root()) / "bcat" / id;
+    return u8_path(plat::data_root()) / "bcat" / id;
 }
 
 // Server names become paths: the server's own rule (1-31 of [A-Za-z0-9_.-], not . or ..).

@@ -34,6 +34,7 @@
 #include "platform/platform.h"
 #include "types/fs.h"
 #include "core/users.h"
+#include "util/files.h"
 
 namespace fs = std::filesystem;
 
@@ -177,12 +178,7 @@ const Pak* pak() {
 std::map<uint64_t, Dir> g_dirs;
 uint64_t g_next = 1;
 
-fs::path data_root() { return fs::u8path(plat::data_root()); }
-
-std::string utf8(const fs::path& p) {
-    auto s = p.u8string();
-    return std::string(s.begin(), s.end());
-}
+fs::path data_root() { return u8_path(plat::data_root()); }
 
 std::string cstr(uint64_t p) { return p ? std::string(reinterpret_cast<const char*>(p)) : std::string(); }
 
@@ -206,13 +202,13 @@ const std::vector<fs::path>& mod_roots() {
             while (!name.empty() && name.back() == ' ') name.pop_back();
             while (!name.empty() && name.front() == ' ') name.erase(0, 1);
             if (name.empty() || name.find("..") != std::string::npos) continue;
-            fs::path root = data_root() / "mods" / fs::u8path(name) / "romfs";
+            fs::path root = data_root() / "mods" / u8_path(name) / "romfs";
             std::error_code ec;
             if (fs::is_directory(root, ec)) {
                 v.push_back(root);
                 log("fs: mod %s layered over the RomFS", name.c_str());
             } else {
-                log("fs: mod %s not installed (%s missing)", name.c_str(), utf8(root).c_str());
+                log("fs: mod %s not installed (%s missing)", name.c_str(), path_utf8(root).c_str());
             }
         }
         return v;
@@ -241,13 +237,13 @@ fs::path layered_file(const std::string& relative_to_romfs) {
             std::error_code ec;
             for (fs::recursive_directory_iterator it(root, fs::directory_options::follow_directory_symlink, ec), end;
                  !ec && it != end; it.increment(ec))
-                if (it->is_regular_file(ec)) set.insert(key(utf8(it->path().lexically_relative(root))));
+                if (it->is_regular_file(ec)) set.insert(key(path_utf8(it->path().lexically_relative(root))));
         }
         return v;
     }();
     const std::string k = key(relative_to_romfs);
     for (size_t i = 0; i < files.size(); i++)
-        if (files[i].count(k)) return mod_roots()[i] / fs::u8path(relative_to_romfs);
+        if (files[i].count(k)) return mod_roots()[i] / u8_path(relative_to_romfs);
     return {};
 }
 
@@ -279,10 +275,10 @@ fs::path resolve(const std::string& guest) {
     static const fs::path romfs = romfs_root();
     // The button icons of the chosen controller style (glyphs.cpp: a redrawn copy of the game's icon font).
     if (it->second == romfs && !rest.empty())
-        if (std::string g = glyph_override(rest); !g.empty()) return fs::u8path(g);
+        if (std::string g = glyph_override(rest); !g.empty()) return u8_path(g);
     if (it->second == romfs && !rest.empty())
         if (fs::path p = layered_file(rest); !p.empty()) return p;
-    return it->second / fs::u8path(rest);
+    return it->second / u8_path(rest);
 }
 
 // The path inside the packed RomFS of a resolved host path, when it is one of the RomFS's own (not a mod's or an
@@ -295,8 +291,8 @@ const Pak* in_pak(const fs::path& p, std::string& rel) {
         std::replace(v.begin(), v.end(), '\\', '/');
         return v;
     };
-    static const std::string romfs = slashes(utf8(romfs_root()));
-    std::string s = slashes(utf8(p));
+    static const std::string romfs = slashes(path_utf8(romfs_root()));
+    std::string s = slashes(path_utf8(p));
     if (s.compare(0, romfs.size(), romfs) != 0 || (s.size() > romfs.size() && s[romfs.size()] != '/')) return nullptr;
     rel = s.size() > romfs.size() ? s.substr(romfs.size() + 1) : "";
     while (!rel.empty() && rel.back() == '/') rel.pop_back();
@@ -306,7 +302,7 @@ const Pak* in_pak(const fs::path& p, std::string& rel) {
 void mount(const std::string& name, const fs::path& p) {
     fs::create_directories(p);
     g_mounts[name] = p;
-    log("fs: mounted %s: -> %s", name.c_str(), utf8(p).c_str());
+    log("fs: mounted %s: -> %s", name.c_str(), path_utf8(p).c_str());
 }
 
 // ---- mounts ---------------------------------------------------------------------------------------------------
@@ -336,7 +332,7 @@ void EnsureSaveData(CPU& c) {
     std::error_code ec;
     fs::path p = save_dir_of(c.x[0]);
     fs::create_directories(p, ec);
-    log("fs: EnsureSaveData -> %s", utf8(p).c_str());
+    log("fs: EnsureSaveData -> %s", path_utf8(p).c_str());
     c.x[0] = kOk;
 }
 
@@ -383,7 +379,7 @@ void MountDeviceSaveData(CPU& c) {  // Result (const char* name)
 
 void GetDeviceSaveDataSize(CPU& c) {  // Result (int64_t* size, int64_t* journal size)
     int64_t size = 0x40000000, journal = 0x40000000;
-    if (FILE* f = plat::fopen_utf8(utf8(data_root() / "user" / "device_save.size"), "rb")) {
+    if (FILE* f = plat::fopen_utf8(path_utf8(data_root() / "user" / "device_save.size"), "rb")) {
         long long a = 0, b = 0;
         if (std::fscanf(f, "%lld %lld", &a, &b) == 2) size = a, journal = b;
         std::fclose(f);
@@ -396,7 +392,7 @@ void GetDeviceSaveDataSize(CPU& c) {  // Result (int64_t* size, int64_t* journal
 void ExtendDeviceSaveData(CPU& c) {  // Result (int64_t size, int64_t journal size)
     std::error_code ec;
     fs::create_directories(data_root() / "user", ec);
-    if (FILE* f = plat::fopen_utf8(utf8(data_root() / "user" / "device_save.size"), "wb")) {
+    if (FILE* f = plat::fopen_utf8(path_utf8(data_root() / "user" / "device_save.size"), "wb")) {
         std::fprintf(f, "%lld %lld\n", (long long)int64_t(c.x[0]), (long long)int64_t(c.x[1]));
         std::fclose(f);
     }
@@ -428,7 +424,7 @@ void CreateFile(CPU& c) {
         c.x[0] = kPathAlreadyExists;
         return;
     }
-    FILE* f = plat::fopen_utf8(utf8(p), "wb");
+    FILE* f = plat::fopen_utf8(path_utf8(p), "wb");
     if (f) {
         if (size > 0) {
             plat::fseek64(f, size - 1, SEEK_SET);
@@ -525,7 +521,7 @@ const std::vector<uint64_t>& imported_files() {
 }
 
 void note_lost_file(const fs::path& p) {  // with g_fs held
-    std::string full = utf8(p), root = utf8(data_root());
+    std::string full = path_utf8(p), root = path_utf8(data_root());
     std::replace(full.begin(), full.end(), '\\', '/');
     std::replace(root.begin(), root.end(), '\\', '/');
     while (!root.empty() && root.back() == '/') root.pop_back();
@@ -605,7 +601,7 @@ void OpenFile(CPU& c) {  // (FileHandle* out, path, int mode: 1 read, 2 write, 4
         c.x[0] = kPathNotFound;
         return;
     }
-    FILE* f = plat::fopen_utf8(utf8(p), (mode & 2) ? "r+b" : "rb");
+    FILE* f = plat::fopen_utf8(path_utf8(p), (mode & 2) ? "r+b" : "rb");
     if (!f) {
         note_open("OpenFile", guest, "the host could not open it");
         if (trace_fs()) log("fs: OpenFile(%s) failed to open on the host (errno %d)", guest.c_str(), errno);
@@ -843,7 +839,7 @@ std::vector<int> aoc_indexes() {
     std::error_code ec;
     for (auto& e : fs::directory_iterator(data_root() / "aoc", ec)) {
         if (!e.is_directory()) continue;
-        std::string n = utf8(e.path().filename());
+        std::string n = path_utf8(e.path().filename());
         if (!n.empty() && n.find_first_not_of("0123456789") == std::string::npos) out.push_back(std::stoi(n));
     }
     if (std::error_code e2; fs::is_directory(aoc_dir(kHappyHomeIndex), e2))
@@ -887,7 +883,7 @@ void MountAddOnContent(CPU& c) {  // Result (const char* name, int index, void* 
         return;
     }
     g_mounts[cstr(c.x[0])] = p;
-    log("fs: mounted %s: -> %s (add-on %d)", cstr(c.x[0]).c_str(), utf8(p).c_str(), int(c.x[1]));
+    log("fs: mounted %s: -> %s (add-on %d)", cstr(c.x[0]).c_str(), path_utf8(p).c_str(), int(c.x[1]));
     c.x[0] = kOk;
 }
 
@@ -1016,12 +1012,12 @@ void log_recent_files() {
 
 void add_virtual_file(const std::string& path, std::string data) {
     std::lock_guard lk(g_fs);
-    g_virtual[virtual_key(fs::u8path(path))] = std::move(data);
+    g_virtual[virtual_key(u8_path(path))] = std::move(data);
 }
 
 std::vector<std::string> romfs_mod_roots() {
     std::vector<std::string> v;
-    for (const fs::path& root : mod_roots()) v.push_back(utf8(root));
+    for (const fs::path& root : mod_roots()) v.push_back(path_utf8(root));
     return v;
 }
 
@@ -1032,7 +1028,7 @@ static bool inside_romfs(std::string& name) {
 }
 
 static std::string read_host_file(const fs::path& p) {
-    FILE* f = plat::fopen_utf8(utf8(p), "rb");
+    FILE* f = plat::fopen_utf8(path_utf8(p), "rb");
     if (!f) return {};
     std::string s;
     char buf[65536];
@@ -1048,7 +1044,7 @@ std::string read_game_file(const std::string& relative_to_romfs) {
     std::string inside = relative_to_romfs;
     if (!inside_romfs(inside)) return {};
     fs::path p = layered_file(inside);
-    if (p.empty()) p = romfs_root() / fs::u8path(inside);
+    if (p.empty()) p = romfs_root() / u8_path(inside);
     std::string rel;
     if (const Pak* k = in_pak(p, rel)) {
         auto it = k->files.find(rel);
@@ -1065,7 +1061,7 @@ std::string read_mod_file(const std::string& relative_to_romfs) {
     if (!inside_romfs(inside)) return {};
     {
         std::lock_guard lk(g_fs);
-        if (auto it = g_virtual.find(virtual_key(fs::u8path(inside))); it != g_virtual.end()) return it->second;
+        if (auto it = g_virtual.find(virtual_key(u8_path(inside))); it != g_virtual.end()) return it->second;
     }
     const fs::path p = layered_file(inside);
     return p.empty() ? std::string() : read_host_file(p);

@@ -5,6 +5,8 @@
 #include <cctype>
 #include <cstring>
 
+#include "util/text.h"
+
 namespace nx {
 
 namespace {
@@ -19,11 +21,6 @@ constexpr uint32_t kCreateSession = key(109, 6), kCreateSessionWithParam = key(1
 uint16_t le16(const uint8_t* p) { return uint16_t(p[0] | p[1] << 8); }
 uint32_t le32(const uint8_t* p) {
     return uint32_t(p[0]) | uint32_t(p[1]) << 8 | uint32_t(p[2]) << 16 | uint32_t(p[3]) << 24;
-}
-
-std::string lower(std::string s) {
-    for (char& c : s) c = char(std::tolower(uint8_t(c)));
-    return s;
 }
 
 // "a.b.c.d" -> host byte order, 0 if it is not one.

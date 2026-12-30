@@ -10,7 +10,6 @@
 #include <map>
 #include <mutex>
 #include <set>
-#include <sstream>
 
 #include <nx/runtime.h>
 
@@ -18,9 +17,9 @@
 #include "core/config_presets.h"
 #include "core/game_clock.h"
 #include "core/ini_file.h"
-#include "core/ini_key.h"
 #include "platform/platform.h"
 #include "saves/save_storage.h"
+#include "util/files.h"
 
 #if !defined(_WIN32)
 extern char** environ;
@@ -36,40 +35,7 @@ std::atomic<uint64_t> g_generation{1};
 bool g_loaded = false;
 bool g_unread = false;  // config.ini is there but couldn't be read: g_entries only has what was set since
 
-std::string trim(const std::string& s) {
-    size_t a = s.find_first_not_of(" \t\r\n"), b = s.find_last_not_of(" \t\r\n");
-    return a == std::string::npos ? std::string() : s.substr(a, b - a + 1);
-}
-
 std::string path() { return plat::data_root() + "/config.ini"; }
-
-// Adds `text`'s settings to `out`, or changes them there.
-void parse(const std::string& text, std::vector<ConfigEntry>& out) {
-    const auto at = [&](const std::string& key) {
-        return std::find_if(out.begin(), out.end(), [&](const ConfigEntry& e) { return e.key == key; });
-    };
-    std::istringstream f(text);
-    std::string section, line;
-    while (std::getline(f, line)) {
-        line = trim(line);
-        if (line.empty() || line[0] == '#' || line[0] == ';') continue;
-        if (line.front() == '[' && line.back() == ']') {
-            section = trim(line.substr(1, line.size() - 2));
-            continue;
-        }
-        size_t eq = line.find('=');
-        if (eq == std::string::npos) continue;
-        std::string k = trim(line.substr(0, eq)), v = trim(line.substr(eq + 1));
-        bool legacy = false;
-        k = ini_full_key(section, k, &legacy);  // the key bindings came back to their defaults without it
-        const auto e = at(k);
-        if (legacy && e != out.end()) continue;
-        if (e != out.end())
-            e->value = v;
-        else
-            out.push_back({k, v});
-    }
-}
 
 ConfigEntry* find(const std::string& key) {
     for (auto& e : g_entries)
@@ -196,7 +162,7 @@ std::string system_game_language() {
     }
     if (lang == "pt") {
         std::error_code ec;
-        bool ptbr = std::filesystem::is_directory(std::filesystem::u8path(plat::data_root() + "/mods/ptbr/romfs"), ec);
+        bool ptbr = std::filesystem::is_directory(u8_path(plat::data_root() + "/mods/ptbr/romfs"), ec);
         return ptbr ? "pt-BR" : "en-US";
     }
     if (lang == "en") return region == "us" || region.empty() ? "en-US" : "en-GB";
@@ -219,11 +185,11 @@ void config_load() {
     g_entries.clear();
     g_loaded = true;
     std::string text;
-    const IniRead r = read_ini(std::filesystem::u8path(path()), text);
+    const IniRead r = read_ini(u8_path(path()), text);
     g_unread = r == IniRead::Failed;
     if (g_unread) log("config: cannot read %s: the defaults are used, and it isn't replaced", path().c_str());
     if (r != IniRead::Ok) return;
-    parse(text, g_entries);
+    ini_merge(text, g_entries);
     // A preset named in the file supplies the keys the file leaves out (in memory: written back only if changed).
     if (ConfigEntry* e = find("video.preset"))
         if (const ConfigPreset* p = config_preset_named(e->value))
@@ -269,7 +235,7 @@ void config_apply() {
     bool language_from_phone = false;
     {
         std::error_code ec;
-        bool file = std::filesystem::exists(std::filesystem::u8path(plat::data_root() + "/language.txt"), ec);
+        bool file = std::filesystem::exists(u8_path(plat::data_root() + "/language.txt"), ec);
         const bool automatic = game_lang.empty() || game_lang == "auto";
 #if defined(__ANDROID__)
         if (automatic && !plat::device_locale().empty()) {
@@ -322,9 +288,9 @@ bool config_save() {
     std::lock_guard lk(g_lock);
     if (g_unread) {  // the file's settings, with what was set since on top; not read yet: it stays as it is
         std::string text;
-        if (read_ini(std::filesystem::u8path(path()), text) != IniRead::Ok) return false;
+        if (read_ini(u8_path(path()), text) != IniRead::Ok) return false;
         std::vector<ConfigEntry> all;
-        parse(text, all);
+        ini_merge(text, all);
         for (const ConfigEntry& e : g_entries) {
             const auto at = std::find_if(all.begin(), all.end(), [&](const ConfigEntry& a) { return a.key == e.key; });
             if (at != all.end()) at->value = e.value;
@@ -334,20 +300,10 @@ bool config_save() {
         g_generation.fetch_add(1, std::memory_order_acq_rel);  // for those that keep a setting until it changes
         log("config: %s can be read now: its settings are kept", path().c_str());
     }
-    // Grouped by section, sections in first-seen order.
-    std::vector<std::string> sections;
-    for (const auto& e : g_entries) {
-        std::string s = e.key.substr(0, e.key.find('.'));
-        if (std::find(sections.begin(), sections.end(), s) == sections.end()) sections.push_back(s);
-    }
-    std::string text = "# Project Horizons settings (edited by the settings screen; F1 or Minus+Plus in game)\n";
-    for (const auto& s : sections) {
-        text += "\n[" + s + "]\n";
-        for (const auto& e : g_entries)
-            if (e.key.compare(0, s.size() + 1, s + ".") == 0) text += e.key.substr(s.size() + 1) + " = " + e.value + "\n";
-    }
+    const std::string text =
+        ini_text("Project Horizons settings (edited by the settings screen; F1 or Minus+Plus in game)", g_entries);
     std::string why;
-    if (save_storage::write_whole(std::filesystem::u8path(path()), text, &why)) return true;
+    if (save_storage::write_whole(u8_path(path()), text, &why)) return true;
     // Logged once per reason (the faster clock saves every 10 s): settings that "don't stay" show up in nx.log.
     static std::string logged;
     if (logged != why) logged = why, log("config: %s: settings are not saved", why.c_str());

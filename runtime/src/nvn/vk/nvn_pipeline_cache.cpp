@@ -17,6 +17,7 @@
 #include "nvn/vk/nvn_vk.h"
 #include "platform/platform.h"
 #include "saves/save_storage.h"
+#include "util/files.h"
 
 namespace nx::nvn {
 
@@ -95,7 +96,7 @@ static void write_cache() {  // g_saving taken
     if (p_vkGetPipelineCacheData(vk_device(), g_cache, &n, nullptr) == VK_SUCCESS && n > g_saved_size) {
         std::vector<uint8_t> data(n);
         if (p_vkGetPipelineCacheData(vk_device(), g_cache, &n, data.data()) == VK_SUCCESS &&
-            save_storage::write_whole(std::filesystem::u8path(g_path),
+            save_storage::write_whole(u8_path(g_path),
                                       std::string_view(reinterpret_cast<const char*>(data.data()), n)))
             g_saved_size = n;
     }

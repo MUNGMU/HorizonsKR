@@ -29,6 +29,7 @@
 #include <nx/runtime.h>
 
 #include "core/config.h"
+#include "util/files.h"
 
 namespace nx {
 
@@ -72,7 +73,7 @@ bool bundled(const std::string& rel, std::string& out) {
     return plat::read_asset("mods/" + rel, out);
 #else
     out.clear();
-    FILE* f = plat::fopen_utf8(u8(bundle_dir() / "mods" / fs::u8path(rel)), "rb");
+    FILE* f = plat::fopen_utf8(u8(bundle_dir() / "mods" / u8_path(rel)), "rb");
     if (!f) return false;
     char b[65536];
     size_t n;
@@ -115,7 +116,7 @@ void mods_fetch() {
     std::string list;
     if (!bundled("bundle.txt", list)) return;  // a build without them (development)
     const std::string version = first_line(list);
-    const fs::path mods = fs::u8path(plat::data_root()) / "mods";
+    const fs::path mods = u8_path(plat::data_root()) / "mods";
     std::error_code ec;
     // An older package's speedfix60 (the SpeedFix's parameter files): without its code they would change the game's
     // speed, and nothing turns them on any more.
@@ -129,11 +130,11 @@ void mods_fetch() {
             files.push_back(rel);
     }
     // The folders these files go to are replaced whole: a file an older copy had and this one dropped goes too.
-    for (const std::string& rel : files) fs::remove_all(mods / fs::u8path(rel.substr(0, rel.find('/'))), ec);
+    for (const std::string& rel : files) fs::remove_all(mods / u8_path(rel.substr(0, rel.find('/'))), ec);
     size_t copied = 0, bytes = 0;
     std::string data;
     for (const std::string& rel : files) {
-        if (!bundled(rel, data) || !write_file(mods / fs::u8path(rel), data)) {
+        if (!bundled(rel, data) || !write_file(mods / u8_path(rel), data)) {
             log("mods: %s could not be copied into %s", rel.c_str(), u8(mods).c_str());
             continue;
         }

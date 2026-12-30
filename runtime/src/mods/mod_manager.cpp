@@ -12,10 +12,11 @@
 #include <sstream>
 
 #include "core/ini_file.h"
-#include "core/ini_key.h"
+#include "util/files.h"
 #include "util/json.h"
 #include "saves/save_log.h"
 #include "saves/save_storage.h"
+#include "util/text.h"
 #include "util/zip.h"
 
 namespace fs = std::filesystem;
@@ -32,18 +33,6 @@ constexpr uint64_t kMaxZipBytes = 1ull << 30;  // 1 GiB: RomFS overlays are typi
 
 void set_err(std::string* out, const std::string& v) {
     if (out) *out = v;
-}
-
-std::string lower(std::string s) {
-    for (char& c : s) c = char(std::tolower(static_cast<unsigned char>(c)));
-    return s;
-}
-
-std::string trim(std::string s) {
-    auto not_space = [](unsigned char c) { return !std::isspace(c); };
-    s.erase(s.begin(), std::find_if(s.begin(), s.end(), not_space));
-    s.erase(std::find_if(s.rbegin(), s.rend(), not_space).base(), s.end());
-    return s;
 }
 
 bool valid_id(const std::string& id) {
@@ -142,23 +131,14 @@ std::string join_mods(const std::vector<std::string>& ids) {
     return o.str();
 }
 
+using Settings = std::vector<std::pair<std::string, std::string>>;  // config.ini's, by their full keys
+
 // game.mods in config.ini's text.
 std::vector<std::string> enabled_in(const std::string& text) {
-    std::istringstream f(text);
-    std::string line, section;
-    while (std::getline(f, line)) {
-        line = trim(line);
-        if (line.empty() || line[0] == '#' || line[0] == ';') continue;
-        if (line.front() == '[' && line.back() == ']') {
-            section = trim(line.substr(1, line.size() - 2));
-            continue;
-        }
-        size_t eq = line.find('=');
-        if (eq == std::string::npos) continue;
-        std::string k = trim(line.substr(0, eq)), v = trim(line.substr(eq + 1));
-        if (!section.empty() && k.find('.') == std::string::npos) k = section + "." + k;
-        if (k == "game.mods") return split_mods(v);
-    }
+    Settings settings;
+    ini_merge(text, settings);
+    for (const auto& [key, value] : settings)
+        if (key == "game.mods") return split_mods(value);
     return {};
 }
 
@@ -190,46 +170,13 @@ bool write_game_mods_key(const std::string& data_root, const std::string& text, 
     std::error_code ec;
     fs::create_directories(path.parent_path(), ec);
 
-    std::vector<std::pair<std::string, std::string>> entries;
-    {
-        std::istringstream f(text);
-        std::string line, section;
-        while (std::getline(f, line)) {
-            std::string raw = line;
-            line = trim(line);
-            if (line.empty() || line[0] == '#' || line[0] == ';') continue;
-            if (line.front() == '[' && line.back() == ']') {
-                section = trim(line.substr(1, line.size() - 2));
-                continue;
-            }
-            size_t eq = line.find('=');
-            if (eq == std::string::npos) continue;
-            std::string k = trim(line.substr(0, eq)), v = trim(line.substr(eq + 1));
-            bool legacy = false;
-            k = ini_full_key(section, k, &legacy);
-            if (k == "game.mods") continue;
-            if (legacy && std::any_of(entries.begin(), entries.end(), [&](const auto& e) { return e.first == k; })) continue;
-            if (!from.empty() && k.compare(0, from.size() + 1, from + ".") == 0) k = to + k.substr(from.size());
-            entries.emplace_back(k, v);
-        }
-    }
-    if (!value.empty()) entries.emplace_back("game.mods", value);
-
-    std::vector<std::string> sections;
-    for (const auto& [k, v] : entries) {
-        (void)v;
-        std::string s = k.substr(0, k.find('.'));
-        if (std::find(sections.begin(), sections.end(), s) == sections.end()) sections.push_back(s);
-    }
-    if (sections.empty() && !value.empty()) sections.push_back("game");
-
-    std::string o = "# Project Horizons settings\n";
-    for (const std::string& s : sections) {
-        o += "\n[" + s + "]\n";
-        for (const auto& [k, v] : entries)
-            if (k.compare(0, s.size() + 1, s + ".") == 0) o += k.substr(s.size() + 1) + " = " + v + "\n";
-    }
-    return nx::save_storage::write_whole(path, o, error);
+    Settings settings;
+    ini_merge(text, settings);
+    std::erase_if(settings, [](const auto& s) { return s.first == "game.mods"; });
+    for (auto& [key, v] : settings)
+        if (!from.empty() && key.compare(0, from.size() + 1, from + ".") == 0) key = to + key.substr(from.size());
+    if (!value.empty()) settings.emplace_back("game.mods", value);
+    return nx::save_storage::write_whole(path, ini_text("Project Horizons settings", settings), error);
 }
 
 fs::path find_child(const fs::path& dir, bool (*named)(const std::string&)) {
@@ -398,11 +345,6 @@ std::vector<std::string> zip_pack_files(const std::vector<zip::Entry>& entries, 
     return out;
 }
 
-std::string read_file(const fs::path& p) {
-    std::ifstream f(p, std::ios::binary);
-    return std::string(std::istreambuf_iterator<char>(f), {});
-}
-
 bool write_file(const fs::path& out, const std::string& data, std::string* error) {
     std::error_code ec;
     fs::create_directories(out.parent_path(), ec);
@@ -445,7 +387,7 @@ bool zip_extract_metadata(const fs::path& zip, const std::vector<zip::Entry>& en
 bool copy_metadata(const fs::path& pack, const fs::path& staging, std::string* error) {
     std::error_code ec;
     const fs::path file = pack / kMetadata;
-    return !fs::is_regular_file(file, ec) || write_file(staging / kMetadata, read_file(file), error);
+    return !fs::is_regular_file(file, ec) || write_file(staging / kMetadata, read_text(file), error);
 }
 
 // Loose NookKit patches, (file name, JSON), into staging/romfs/NookKit/<kind>/.
@@ -499,7 +441,7 @@ bool import_from_folder(const std::string& data_root, const fs::path& src, std::
     if (script == Found::One)
         return install_staged(data_root, stem_of(pack), out_id, error, [&](const fs::path& staging) {
             for (const std::string& rel : files_under(pack))
-                if (is_script_file(rel) && !write_file(staging / u8_path(rel), read_file(pack / u8_path(rel)), error))
+                if (is_script_file(rel) && !write_file(staging / u8_path(rel), read_text(pack / u8_path(rel)), error))
                     return false;
             return true;
         });
@@ -525,7 +467,7 @@ bool import_from_folder(const std::string& data_root, const fs::path& src, std::
     for (fs::directory_iterator it(src, ec), end; !ec && it != end; it.increment(ec))
         if (it->is_regular_file(ec) && ends_with_json(path_utf8(it->path().filename())) &&
             lower(path_utf8(it->path().filename())) != kMetadata)
-            jsons.emplace_back(path_utf8(it->path().filename()), read_file(it->path()));
+            jsons.emplace_back(path_utf8(it->path().filename()), read_text(it->path()));
     if (jsons.empty()) return set_err(error, "no romfs/ folder found"), false;
     std::sort(jsons.begin(), jsons.end());
     return install_staged(data_root, stem_of(src), out_id, error,
@@ -581,7 +523,7 @@ bool import_from_zip(const std::string& data_root, const fs::path& zip, std::str
 }
 
 void read_metadata(const fs::path& dir, ModInfo& m) {
-    const std::string text = read_file(dir / kMetadata);
+    const std::string text = read_text(dir / kMetadata);
     json::Parser parser{text};
     if (text.starts_with("\xEF\xBB\xBF")) parser.i = 3;
     json::Json root;
@@ -734,7 +676,7 @@ bool import_mod(const std::string& data_root, const std::string& source_path, st
         ok = import_from_zip(data_root, src, &id, had_exefs, error);
     else if (fs::is_regular_file(src, ec) && ends_with_json(source_path))  // one loose NookKit patch
         ok = install_staged(data_root, stem_of(src), &id, error, [&](const fs::path& staging) {
-            return write_loose_json(staging, {{path_utf8(src.filename()), read_file(src)}}, error);
+            return write_loose_json(staging, {{path_utf8(src.filename()), read_text(src)}}, error);
         });
     else if (fs::is_directory(src, ec))
         ok = import_from_folder(data_root, src, &id, had_exefs, error);

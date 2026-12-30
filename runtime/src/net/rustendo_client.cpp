@@ -73,11 +73,6 @@ std::unordered_map<uint32_t, std::string> g_ip_host;
 
 }  // namespace
 
-std::string trim(const std::string& s) {
-    size_t a = s.find_first_not_of(" \t\r\n"), b = s.find_last_not_of(" \t\r\n");
-    return a == std::string::npos ? std::string() : s.substr(a, b - a + 1);
-}
-
 std::string json_escape(const std::string& v) {
     std::string out;
     for (char ch : v) {

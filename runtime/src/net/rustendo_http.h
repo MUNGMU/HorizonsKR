@@ -7,6 +7,8 @@
 #include <string>
 #include <vector>
 
+#include "util/text.h"
+
 namespace nx::rustendo {
 
 struct HttpResponse {
@@ -23,7 +25,6 @@ HttpResponse http_request(const std::string& method, const std::string& url,
 
 // ---- rustendo_client.cpp's helpers, shared with rustendo.cpp -----------------------------------------------
 
-std::string trim(const std::string& s);
 std::string env_or(const char* name, const std::string& fallback);
 std::string json_escape(const std::string& v);
 std::string json_member(const std::string& obj, const char* key);  // raw value at the top level, "" if absent

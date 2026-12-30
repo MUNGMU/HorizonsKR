@@ -26,6 +26,7 @@
 #include "input/glyphs.h"
 #include "platform/platform.h"
 #include "ui/ui.h"
+#include "util/files.h"
 
 namespace fs = std::filesystem;
 
@@ -162,7 +163,7 @@ std::string glyph_override(const std::string& romfs_path) {
     const std::string* ttf = keep("base", std::move(base));
     const std::string data = icon_archive(*g_layout, *ttf);
     // Written next to the other game data, so that hle_fs.cpp serves it as a file; again only when it changed.
-    fs::path p = fs::u8path(plat::data_root()) / "fonts" / "live" / "romfs" / fs::u8path(romfs_path);
+    fs::path p = u8_path(plat::data_root()) / "fonts" / "live" / "romfs" / u8_path(romfs_path);
     auto s = p.u8string();  // not string(): Windows converts that to the ANSI code page and throws
     std::string host(s.begin(), s.end());
     std::error_code ec;
@@ -178,9 +179,9 @@ std::string glyph_override(const std::string& romfs_path) {
         FILE* f = plat::fopen_utf8(part, "wb");
         bool written = f && std::fwrite(data.data(), 1, data.size(), f) == data.size();
         if (f) written = std::fclose(f) == 0 && written;
-        if (written) fs::rename(fs::u8path(part), p, ec);
+        if (written) fs::rename(u8_path(part), p, ec);
         if (!written || ec) {
-            if (f) fs::remove(fs::u8path(part), ec);
+            if (f) fs::remove(u8_path(part), ec);
             log("glyphs: cannot write %s; the original icons are shown", host.c_str());
             return {};
         }
