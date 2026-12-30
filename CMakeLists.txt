@@ -643,7 +643,7 @@ elseif(APPLE)
     # (brew install sdl3 vulkan-headers vulkan-loader molten-vk).
     find_package(SDL3 REQUIRED CONFIG)
     find_path(NX_VULKAN_INCLUDE vulkan/vulkan.h HINTS /opt/homebrew/include /usr/local/include)
-    add_executable(acnh ${NX_RUNTIME_SOURCES} runtime/src/platform/platform_mac.cpp runtime/src/platform/memguard_mac.cpp runtime/src/diag/cpu_profile.cpp
+    add_executable(acnh ${NX_RUNTIME_SOURCES} runtime/src/platform/platform_mac.cpp runtime/src/platform/memguard.cpp runtime/src/platform/memguard_mac.cpp runtime/src/diag/cpu_profile.cpp
                    runtime/src/platform/app_icon.cpp)
     target_include_directories(acnh PRIVATE runtime/include runtime/src "${NX_GAME_DIR}" "${NX_VULKAN_INCLUDE}")
     target_link_libraries(acnh PRIVATE SDL3::SDL3)
@@ -728,7 +728,7 @@ elseif(UNIX)
     find_package(SDL3 REQUIRED CONFIG)
     find_package(Threads REQUIRED)
     find_path(NX_VULKAN_INCLUDE vulkan/vulkan.h HINTS "${NX_VULKAN_SDK}/include" /usr/include /usr/local/include)
-    add_executable(acnh ${NX_RUNTIME_SOURCES} runtime/src/platform/platform_linux.cpp runtime/src/platform/memguard_linux.cpp runtime/src/diag/cpu_profile.cpp
+    add_executable(acnh ${NX_RUNTIME_SOURCES} runtime/src/platform/platform_linux.cpp runtime/src/platform/memguard.cpp runtime/src/platform/memguard_linux.cpp runtime/src/diag/cpu_profile.cpp
                    runtime/src/platform/app_icon.cpp)
     target_include_directories(acnh PRIVATE runtime/include runtime/src "${NX_GAME_DIR}" "${NX_VULKAN_INCLUDE}")
     target_link_libraries(acnh PRIVATE SDL3::SDL3 Threads::Threads ${CMAKE_DL_LIBS})
@@ -762,7 +762,7 @@ else()
     find_package(SDL3 REQUIRED CONFIG)
     find_path(NX_VULKAN_INCLUDE vulkan/vulkan.h HINTS "${NX_VULKAN_SDK}/Include")
     add_executable(acnh ${NX_RUNTIME_SOURCES} runtime/src/platform/platform_win.cpp runtime/src/platform/platform_sdl.cpp
-                   runtime/src/platform/app_icon.cpp assets/projecthorizons.manifest runtime/src/platform/memguard_win.cpp)
+                   runtime/src/platform/app_icon.cpp assets/projecthorizons.manifest runtime/src/platform/memguard.cpp runtime/src/platform/memguard_win.cpp)
     nx_add_windows_rc(acnh assets/projecthorizons.rc)
     # Parsing these again took most of the runtime's compile time. Each file still includes what it uses: the other
     # platforms build without this.

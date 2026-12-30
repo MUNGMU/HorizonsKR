@@ -142,7 +142,7 @@ nx_test(platform/memguard_rule)
 nx_test(platform/memory SOURCES runtime/src/platform/memory.cpp)
 nx_test(platform/write_watch SOURCES runtime/src/platform/write_watch.cpp DEFS _CRT_SECURE_NO_WARNINGS)  # as the game: getenv
 if(WIN32)
-    nx_test(platform/memguard LIBS psapi)
+    nx_test(platform/memguard SOURCES runtime/src/platform/memguard_win.cpp LIBS psapi)
 endif()
 if(NX_X86_LEVEL STREQUAL "v3")  # the player leaves both to the SDK on a CPU without fma
     nx_test(platform/sincosf)

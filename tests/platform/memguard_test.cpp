@@ -1,8 +1,10 @@
 // The Windows memory guard's helpers (runtime/src/platform/memguard_win.cpp): the limit parsing, and that the footprint it
 // reads follows this process's own commits. Built by CMake with -DNX_TESTS=ON (ctest). Exit code 0: passed.
-#define NX_MEMGUARD_STANDALONE
-#include "platform/memguard_win.cpp"
+#include "platform/memguard.h"
 
+#include <windows.h>
+
+#include <cstdio>
 #include <vector>
 
 int main() {
