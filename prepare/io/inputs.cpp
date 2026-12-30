@@ -206,12 +206,8 @@ fs::path romfs_child(const fs::path& dir) {
 
 // Whether the file starts like a packed RomFS ("NXRP", version 1): a game folder prepared before.
 bool is_romfs_pak(const fs::path& p) {
-    FILE* f = detail::open_file(p, "rb");
-    if (!f) return false;
-    char h[8] = {};
-    const bool ok = std::fread(h, 1, 8, f) == 8 && std::memcmp(h, "NXRP\x01\0\0\0", 8) == 0;
-    std::fclose(f);
-    return ok;
+    char h[8];
+    return detail::read_start(p, h, 8) == 8 && std::memcmp(h, "NXRP\x01\0\0\0", 8) == 0;
 }
 
 // 16 hex digits, the ids of titles (0100...), in one path component.
@@ -284,9 +280,9 @@ Walk walk(const fs::path& dir, const std::vector<std::string>& exclude_root) {
 
 // The index of a romfs.pak (hle_fs.cpp's Pak): path -> size.
 bool read_pak_index(const fs::path& p, std::map<std::string, uint64_t>& files) {
-    FILE* f = detail::open_file(p, "rb");
+    const detail::File file = detail::open_file(p, "rb");
+    FILE* f = file.get();
     if (!f) return false;
-    std::unique_ptr<FILE, int (*)(FILE*)> hold(f, std::fclose);
     uint8_t h[12];
     if (std::fread(h, 1, 12, f) != 12 || std::memcmp(h, "NXRP\x01\0\0\0", 8) != 0) return false;
     const uint32_t count = nx::rd32(h + 8);
@@ -660,11 +656,10 @@ private:
 
     // The header of an NSO, and whether its segments lie inside the file (verify_nso off).
     static NsoStatus header_only(const std::string& path, NsoHeader& h) {
-        FILE* f = detail::open_file(u8(path), "rb");
+        const detail::File f = detail::open_file(u8(path), "rb");
         if (!f) return {NsoError::Io, -1, "cannot be read"};
         uint8_t b[kNsoHeaderSize];
-        const size_t n = std::fread(b, 1, sizeof b, f);
-        std::fclose(f);
+        const size_t n = std::fread(b, 1, sizeof b, f.get());
         if (!parse_nso_header(b, n, h)) return {NsoError::NotNso, -1, "not an NSO"};
         std::error_code ec;
         const uint64_t size = fs::file_size(u8(path), ec);

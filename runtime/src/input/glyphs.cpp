@@ -169,11 +169,7 @@ std::string glyph_override(const std::string& romfs_path) {
     std::error_code ec;
     fs::create_directories(p.parent_path(), ec);
     std::string old;
-    if (FILE* f = plat::fopen_utf8(host, "rb")) {
-        char buf[1 << 16];
-        for (size_t n; (n = std::fread(buf, 1, sizeof buf, f)) > 0;) old.append(buf, n);
-        std::fclose(f);
-    }
+    read_file(p, old);
     if (!data.empty() && old != data) {
         std::string part = host + ".part";
         FILE* f = plat::fopen_utf8(part, "wb");

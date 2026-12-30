@@ -72,14 +72,7 @@ bool bundled(const std::string& rel, std::string& out) {
 #if defined(__ANDROID__)
     return plat::read_asset("mods/" + rel, out);
 #else
-    out.clear();
-    FILE* f = plat::fopen_utf8(u8(bundle_dir() / "mods" / u8_path(rel)), "rb");
-    if (!f) return false;
-    char b[65536];
-    size_t n;
-    while ((n = std::fread(b, 1, sizeof b, f)) > 0) out.append(b, n);
-    std::fclose(f);
-    return true;
+    return read_file(bundle_dir() / "mods" / u8_path(rel), out);
 #endif
 }
 
@@ -90,13 +83,8 @@ std::string first_line(const std::string& s) {
 }
 
 std::string read_small(const fs::path& p) {
-    std::string s;
-    if (FILE* f = plat::fopen_utf8(u8(p), "rb")) {
-        char b[256];
-        s.assign(b, std::fread(b, 1, sizeof b, f));
-        std::fclose(f);
-    }
-    return first_line(s);
+    char b[256];
+    return first_line(std::string(b, read_start(p, b, sizeof b)));
 }
 
 bool write_file(const fs::path& p, const std::string& data) {

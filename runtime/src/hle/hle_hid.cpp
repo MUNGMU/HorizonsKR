@@ -119,12 +119,8 @@ void poll_live(std::vector<Scripted>& script) {
     }
     if (!live_files()) return;
     static const std::string path = data_root() + "/input_live";
-    FILE* f = fopen_utf8(path, "rb");
-    if (!f) return;
     std::string s;
-    char buf[4096];
-    for (size_t n; (n = std::fread(buf, 1, sizeof buf, f)) > 0;) s.append(buf, n);
-    std::fclose(f);
+    if (!read_file(u8_path(path), s)) return;
     std::remove(path.c_str());
     std::erase_if(script, [](const Scripted& x) { return x.frame + 8 < g_frame; });
     std::vector<Scripted> add = parse_script(s, g_frame + 1);

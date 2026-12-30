@@ -1027,17 +1027,6 @@ static bool inside_romfs(std::string& name) {
     return contain_guest_path(name);
 }
 
-static std::string read_host_file(const fs::path& p) {
-    FILE* f = plat::fopen_utf8(path_utf8(p), "rb");
-    if (!f) return {};
-    std::string s;
-    char buf[65536];
-    size_t n;
-    while ((n = std::fread(buf, 1, sizeof buf, f)) > 0) s.append(buf, n);
-    std::fclose(f);
-    return s;
-}
-
 // As the game would read it without virtual files: from an enabled mod when one has it, else the RomFS (loose or
 // romfs.pak). Described here rather than in nx/runtime.h, whose text is part of NX_GAME_ABI.
 std::string read_game_file(const std::string& relative_to_romfs) {
@@ -1053,7 +1042,7 @@ std::string read_game_file(const std::string& relative_to_romfs) {
         s.resize(size_t(plat::read_at(k->f, it->second.first, s.data(), s.size())));
         return s;
     }
-    return read_host_file(p);
+    return read_text(p);
 }
 
 std::string read_mod_file(const std::string& relative_to_romfs) {
@@ -1064,7 +1053,7 @@ std::string read_mod_file(const std::string& relative_to_romfs) {
         if (auto it = g_virtual.find(virtual_key(u8_path(inside))); it != g_virtual.end()) return it->second;
     }
     const fs::path p = layered_file(inside);
-    return p.empty() ? std::string() : read_host_file(p);
+    return p.empty() ? std::string() : read_text(p);
 }
 
 }  // namespace nx

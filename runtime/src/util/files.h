@@ -64,6 +64,12 @@ bool read_file(const std::filesystem::path& p, Bytes& out) {
     return ok;
 }
 
+// The file's first `n` bytes into `to`; how many it had, 0 when it can't be opened.
+inline size_t read_start(const std::filesystem::path& p, void* to, size_t n) {
+    const File f = open_file(p, "rb");
+    return f ? std::fread(to, 1, n, f.get()) : 0;
+}
+
 // "" also when it can't be read.
 inline std::string read_text(const std::filesystem::path& p) {
     std::string s;

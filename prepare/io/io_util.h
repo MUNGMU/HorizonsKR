@@ -25,7 +25,30 @@ inline std::string str(const fs::path& p) {
     return std::string(reinterpret_cast<const char*>(s.data()), s.size());
 }
 
-inline FILE* open_file(const fs::path& p, const char* mode) { return nx::open_file(p, mode).release(); }
+using nx::File;
+using nx::open_file;
+using nx::read_start;
+
+// A file read at offsets.
+struct FileAt {
+    File f;
+    uint64_t size = 0;
+    bool open(const fs::path& p) {
+        f = open_file(p, "rb");
+        std::error_code ec;
+        size = f ? uint64_t(fs::file_size(p, ec)) : 0;
+        return f && !ec;
+    }
+    bool read(uint64_t off, void* to, size_t n) {
+        if (off > size || n > size - off) return false;
+#ifdef _WIN32
+        if (_fseeki64(f.get(), int64_t(off), SEEK_SET) != 0) return false;
+#else
+        if (fseeko(f.get(), off_t(off), SEEK_SET) != 0) return false;
+#endif
+        return std::fread(to, 1, n, f.get()) == n;
+    }
+};
 
 // "10.5 GB", "312 KB", "17 bytes": the sizes the messages show (1000-based, as the platforms' file managers).
 inline std::string human_size(uint64_t n) {

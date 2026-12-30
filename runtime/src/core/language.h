@@ -13,6 +13,7 @@
 #include <string>
 
 #include "platform/platform.h"
+#include "util/files.h"
 
 namespace nx {
 
@@ -43,12 +44,8 @@ inline const char* language_code_for_enum(uint32_t language) {
 
 // First token of a file ("es\n" -> "es"), lowercase; "" if the file is missing.
 inline std::string language_read_file(const std::string& path) {
-    FILE* f = plat::fopen_utf8(path, "rb");
-    if (!f) return "";
-    char buf[64] = {0};
-    size_t n = std::fread(buf, 1, sizeof(buf) - 1, f);
-    std::fclose(f);
-    std::string s = language_lower_trimmed(std::string(buf, n));
+    char buf[63];
+    std::string s = language_lower_trimmed(std::string(buf, read_start(u8_path(path), buf, sizeof buf)));
     size_t sp = s.find_first_of(" \t\r\n;");
     return sp == std::string::npos ? s : s.substr(0, sp);
 }
