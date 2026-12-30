@@ -17,23 +17,6 @@
 namespace fs = std::filesystem;
 using nx::mtl::Stage;
 
-static Stage stage_of(const std::vector<uint32_t>& w) {
-    for (size_t i = 5; i < w.size();) {
-        uint32_t len = w[i] >> 16, op = w[i] & 0xffff;
-        if (!len) break;
-        if (op == 15 && len > 1) {  // OpEntryPoint: execution model
-            switch (w[i + 1]) {
-                case 0: return Stage::Vertex;
-                case 4: return Stage::Fragment;
-                case 5: return Stage::Compute;
-                default: return Stage::Geometry;  // geometry and tessellation: no Metal stage
-            }
-        }
-        i += len;
-    }
-    return Stage::Vertex;
-}
-
 int main(int argc, char** argv) {
     @autoreleasepool {
         if (argc < 2) {
@@ -53,7 +36,7 @@ int main(int argc, char** argv) {
             std::ifstream f(e.path(), std::ios::binary);
             std::vector<uint32_t> w(fs::file_size(e.path()) / 4);
             f.read(reinterpret_cast<char*>(w.data()), std::streamsize(w.size() * 4));
-            Stage st = stage_of(w);
+            Stage st = nx::mtl::stage_of(w);
             if (st == Stage::Geometry) {
                 geometry++;
                 continue;
