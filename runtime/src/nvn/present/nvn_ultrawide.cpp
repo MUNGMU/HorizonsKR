@@ -943,7 +943,7 @@ struct DrawInfo {
 static_assert(offsetof(DrawInfo, layout) == 0xc0 && offsetof(DrawInfo, scissor) == 0x1a0);
 
 // Guest code on a copy of the context, its stack 0x200 below the caller's.
-void guest_call(CPU& c, uint64_t target, uint64_t a0, uint64_t a1, uint64_t a2) {
+void call_on_copy(CPU& c, uint64_t target, uint64_t a0, uint64_t a1, uint64_t a2) {
     CPU saved = c;
     c.x[0] = a0, c.x[1] = a1, c.x[2] = a2;
     c.x[31] = (saved.x[31] - 0x200) & ~0xfull;
@@ -1013,12 +1013,12 @@ void scissor_draw(CPU& c, uint64_t address, Fn original, int) {
     inner.current = rect_at;
     *as<ScissorState>(state_at) = inner;
     const uint64_t outer_state = info->scissor, draw_arg = c.x[2];
-    guest_call(c, kSetScissor, rect_at, state.commands, state.target);
+    call_on_copy(c, kSetScissor, rect_at, state.commands, state.target);
     info->scissor = state_at;
-    guest_call(c, kPaneDraw, c.x[0], c.x[1], draw_arg);
+    call_on_copy(c, kPaneDraw, c.x[0], c.x[1], draw_arg);
     info->scissor = outer_state;
     const auto& back = *as<ScissorState>(outer_state);
-    guest_call(c, kSetScissor, back.current ? back.current : back.full, back.commands, back.target);
+    call_on_copy(c, kSetScissor, back.current ? back.current : back.full, back.commands, back.target);
 }
 
 // A capture pane with no texture of its own (x6 null: the menus' frosted glass) copies the frame behind it, sampled by

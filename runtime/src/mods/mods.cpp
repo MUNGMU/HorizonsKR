@@ -85,7 +85,7 @@ int host_call(void*, uint64_t address, mk_regs* regs) {
     } catch (...) {
         g_guest_exception = std::current_exception();
     }
-    // As nvn::guest_call: the hooked instruction goes on with its registers
+    // As nx::guest_call (acnh/game_call.h): the hooked instruction goes on with its registers
     std::memcpy(c.x, saved.x, sizeof c.x);
     std::memcpy(c.v, saved.v, sizeof c.v);
     c.nf = saved.nf, c.zf = saved.zf, c.cf = saved.cf, c.vf = saved.vf;

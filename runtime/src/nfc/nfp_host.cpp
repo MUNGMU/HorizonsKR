@@ -13,6 +13,8 @@
 #include "core/kernel.h"
 #include "core/kernel_state.h"
 #include "platform/platform.h"
+#include "util/env.h"
+#include "util/files.h"
 
 namespace nx::nfp_host {
 
@@ -48,7 +50,7 @@ void signal_state(const std::shared_ptr<EventState>& state) {
 
 bool nfp_trace_enabled() {
     static int on = -1;
-    if (on < 0) on = std::getenv("NX_NFP_TRACE") && std::getenv("NX_NFP_TRACE")[0] == '1' ? 1 : 0;
+    if (on < 0) on = env_on("NX_NFP_TRACE");
     return on != 0;
 }
 
@@ -93,27 +95,26 @@ uint64_t be64(const uint8_t* p) {
 void ensure_nfc_services_ready(nx::CPU& c) {
     static std::once_flag clients_once;
     std::call_once(clients_once, [&] {
-        const uint64_t saved[8] = {c.x[0], c.x[1], c.x[2], c.x[3], c.x[4], c.x[5], c.x[6], c.x[7]};
-        for (const char* sym : {"_ZN2nn3nfp6client19CreateUserInterfaceEv",
-                                "_ZN2nn3nfc6client19CreateUserInterfaceEv"}) {
-            const uint64_t fn = find_symbol(sym);
-            if (!fn) continue;
-            call(c, fn);
-            if (nfp_trace_enabled()) log("nfp: %s (guest x0=%llx)", sym, (unsigned long long)c.x[0]);
-        }
-        for (int i = 0; i < 8; i++) c.x[i] = saved[i];
+        keep_registers(c, [&] {
+            for (const char* sym : {"_ZN2nn3nfp6client19CreateUserInterfaceEv",
+                                    "_ZN2nn3nfc6client19CreateUserInterfaceEv"}) {
+                const uint64_t fn = find_symbol(sym);
+                if (!fn) continue;
+                call(c, fn);
+                if (nfp_trace_enabled()) log("nfp: %s (guest x0=%llx)", sym, (unsigned long long)c.x[0]);
+            }
+        });
     });
 }
 
 bool load_tag_file(const std::string& path, std::string* err) {
-    FILE* f = plat::fopen_utf8(path, "rb");
+    const File f = open_file(u8_path(path), "rb");
     if (!f) {
         if (err) *err = "Could not open file.";
         return false;
     }
     std::array<uint8_t, amiibo::kTagSize> buf{};
-    size_t n = fread(buf.data(), 1, buf.size(), f);
-    fclose(f);
+    size_t n = fread(buf.data(), 1, buf.size(), f.get());
     amiibo::DecodedTag decoded;
     std::string why;
     if (!amiibo::decode_tag_dump(buf.data(), n, decoded, &why)) {

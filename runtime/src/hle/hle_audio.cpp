@@ -580,13 +580,12 @@ void audio_render_thread(CPU& c) {
         static uint64_t frames = 0, busy_ns = 0, last_rc = 0;
         uint64_t t0 = plat::monotonic_ns();
         for (uint64_t impl : list) {
-            uint64_t saved[31];
-            std::memcpy(saved, c.x, sizeof saved);
-            c.x[0] = impl;
             std::lock_guard lk(g_render_system);
-            call(c, execute_rendering());
-            last_rc = c.x[0];
-            std::memcpy(c.x, saved, sizeof saved);
+            last_rc = keep_registers(c, [&] {
+                c.x[0] = impl;
+                call(c, execute_rendering());
+                return c.x[0];
+            });
             std::lock_guard pk(g_pace_lock);  // counted under the render lock (AudioRenderSystemUpdate)
             g_renders++;
             g_pace_cv.notify_all();
@@ -609,15 +608,15 @@ void start_render_thread(CPU& c) {
         return;
     }
     uint64_t thread = kernel_alloc(0x1000), stack = kernel_alloc(0x40000);
-    uint64_t saved[31];
-    std::memcpy(saved, c.x, sizeof saved);
-    c.x[0] = thread, c.x[1] = hle_address("__audio_render_thread"), c.x[2] = 0, c.x[3] = stack, c.x[4] = 0x40000;
-    c.x[5] = 16;  // high priority, like the audio system's own threads
-    call(c, create);
-    uint64_t rc = c.x[0];
-    c.x[0] = thread;
-    if (rc == 0) call(c, start);
-    std::memcpy(c.x, saved, sizeof saved);
+    const uint64_t rc = keep_registers(c, [&] {
+        c.x[0] = thread, c.x[1] = hle_address("__audio_render_thread"), c.x[2] = 0, c.x[3] = stack, c.x[4] = 0x40000;
+        c.x[5] = 16;  // high priority, like the audio system's own threads
+        call(c, create);
+        const uint64_t created = c.x[0];
+        c.x[0] = thread;
+        if (created == 0) call(c, start);
+        return created;
+    });
     if (rc) log("audio: CreateThread failed (%llx)", (unsigned long long)rc);
 }
 

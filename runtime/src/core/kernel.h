@@ -2,10 +2,12 @@
 #pragma once
 
 #include <condition_variable>
+#include <cstring>
 #include <memory>
 #include <vector>
 #include <string>
 #include <thread>
+#include <type_traits>
 
 #include <nx/runtime.h>
 
@@ -93,7 +95,22 @@ void hle_unlock_mutex(CPU& c);
 
 uint32_t handle_add(std::shared_ptr<KObject> o);
 enum class EventClear : uint64_t { Manual = 0, Auto = 1 };  // nn::os::EventClearMode
-// nn::os::AttachSystemEvent: the game's `event` (a SystemEventType*) gets new handles of `state`. x0 to x7 stay.
+// `call`, which calls guest functions, with x0 to x30 back as they were after it. Not when it throws: a guest longjmp
+// or a thread's end has set the registers it goes on with.
+template <class Call>
+auto keep_registers(CPU& c, Call&& call) {
+    uint64_t saved[31];
+    std::memcpy(saved, c.x, sizeof saved);
+    if constexpr (std::is_void_v<decltype(call())>) {
+        call();
+        std::memcpy(c.x, saved, sizeof saved);
+    } else {
+        const auto result = call();
+        std::memcpy(c.x, saved, sizeof saved);
+        return result;
+    }
+}
+// nn::os::AttachSystemEvent: the game's `event` (a SystemEventType*) gets new handles of `state`. The registers stay.
 void attach_system_event(CPU& c, uint64_t event, std::shared_ptr<EventState> state, EventClear clear = EventClear::Auto);
 std::shared_ptr<KObject> handle_get(uint32_t h);
 void handle_close(uint32_t h);

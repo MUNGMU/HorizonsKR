@@ -21,6 +21,7 @@
 #include "core/kernel_state.h"
 #include "platform/platform.h"
 #include "types/svc.h"
+#include "util/env.h"
 
 namespace nx {
 
@@ -59,14 +60,13 @@ void attach_system_event(CPU& c, uint64_t event, std::shared_ptr<EventState> sta
     if (!attach) return;
     auto r = std::make_shared<KEvent>(), w = std::make_shared<KEvent>();
     r->state = w->state = std::move(state);
-    uint64_t saved[8];
-    std::copy_n(c.x, 8, saved);
-    c.x[0] = event;
-    c.x[1] = handle_add(r), c.x[2] = 1;  // the handles, and that the event closes them
-    c.x[3] = handle_add(w), c.x[4] = 1;
-    c.x[5] = uint64_t(clear);
-    call(c, attach);
-    std::copy_n(saved, 8, c.x);
+    keep_registers(c, [&] {
+        c.x[0] = event;
+        c.x[1] = handle_add(r), c.x[2] = 1;  // the handles, and that the event closes them
+        c.x[3] = handle_add(w), c.x[4] = 1;
+        c.x[5] = uint64_t(clear);
+        call(c, attach);
+    });
 }
 
 std::shared_ptr<KObject> handle_get(uint32_t h) {
@@ -92,10 +92,7 @@ uint64_t system_tick() { return plat::monotonic_ns() * 192 / 10000; }  // 19.2 M
 // The spin throttles below (a 0.5 ms nap for threads spinning on the tick or on yields), with NX_SPIN_NAPS=1: off by
 // default, as a job system that joins its workers by yielding in a loop would nap at every join.
 static bool spin_naps() {
-    static const bool on = [] {
-        const char* e = std::getenv("NX_SPIN_NAPS");
-        return e && e[0] == '1';
-    }();
+    static const bool on = env_on("NX_SPIN_NAPS");
     return on;
 }
 
@@ -143,10 +140,7 @@ DeferredWakes::~DeferredWakes() {  // after the svc's own lock guard is gone (de
     flush();
 }
 static bool deferred_wakes_on() {
-    static const bool on = [] {
-        const char* e = std::getenv("NX_DEFER_WAKES");
-        return !(e && e[0] == '0');
-    }();
+    static const bool on = env_on("NX_DEFER_WAKES", true);
     return on;
 }
 
@@ -365,10 +359,7 @@ static uint32_t svc_signal_process_wide_key(uint64_t key, int32_t count) {
 
 // NX_TRACE_ADDR=<hex>: log every wait on and signal to that address (lost wakeups in the guest's sync objects).
 static uint64_t trace_addr() {
-    static uint64_t a = [] {
-        const char* e = std::getenv("NX_TRACE_ADDR");
-        return e ? std::strtoull(e, nullptr, 16) : 0ull;
-    }();
+    static uint64_t a = env_u64("NX_TRACE_ADDR", 0, 16);
     return a;
 }
 

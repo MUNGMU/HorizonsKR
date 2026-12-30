@@ -17,6 +17,7 @@
 #include <regex>
 #include <string>
 
+#include "core/kernel.h"
 #include "nvn/api/nvn.h"
 #include "platform/platform.h"
 #if NX_IOS
@@ -132,25 +133,18 @@ NX_HLE("nvnDeviceGetProcAddress", nvn_device_get_proc_address);
 namespace nvn {
 
 uint64_t guest_call(CPU& c, uint64_t fn, std::initializer_list<uint64_t> args) {
-    uint64_t saved[31];
-    std::memcpy(saved, c.x, sizeof saved);
-    size_t k = 0;
-    for (uint64_t a : args) c.x[k++] = a;
-    call(c, fn);
-    uint64_t r = c.x[0];
-    std::memcpy(c.x, saved, sizeof saved);
-    return r;
+    return keep_registers(c, [&] {
+        size_t k = 0;
+        for (uint64_t a : args) c.x[k++] = a;
+        call(c, fn);
+        return c.x[0];
+    });
 }
 
 float guest_call_f(CPU& c, uint64_t fn, std::initializer_list<uint64_t> args) {
-    uint64_t saved[31];
-    std::memcpy(saved, c.x, sizeof saved);
-    V128 v0 = c.v[0];
-    size_t k = 0;
-    for (uint64_t a : args) c.x[k++] = a;
-    call(c, fn);
-    float r = c.v[0].f32[0];
-    std::memcpy(c.x, saved, sizeof saved);
+    const V128 v0 = c.v[0];
+    guest_call(c, fn, args);
+    const float r = c.v[0].f32[0];
     c.v[0] = v0;
     return r;
 }
