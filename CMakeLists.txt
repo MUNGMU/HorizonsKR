@@ -586,7 +586,7 @@ if(ANDROID)
     set(GLUE "${ANDROID_NDK}/sources/android/native_app_glue")
     add_library(acnh SHARED ${NX_RUNTIME_SOURCES} runtime/src/platform/platform_android.cpp runtime/src/nfc/amiibo_import.cpp
         runtime/src/platform/platform_android_input.cpp runtime/src/platform/platform_android_audio.cpp runtime/src/platform/memguard_android.cpp
-        runtime/src/platform/platform_android_rumble.cpp runtime/src/platform/android_java.cpp
+        runtime/src/platform/platform_android_rumble.cpp runtime/src/platform/android_java.cpp runtime/src/input/touch_fingers.cpp
         "${GLUE}/android_native_app_glue.c")
     target_include_directories(acnh PRIVATE runtime/include runtime/src "${NX_GAME_DIR}" "${NX_VULKAN_SDK}/include" "${GLUE}")
     # Our ANativeActivity_onCreate (platform_android.cpp) runs first, on the UI thread, then calls the glue's.
@@ -658,7 +658,7 @@ elseif(APPLE)
             MACOSX_BUNDLE_BUNDLE_VERSION "${NX_IOS_VERSION}"
             BUILD_RPATH "@executable_path/Frameworks" INSTALL_RPATH "@executable_path/Frameworks")
         # The Metal backend, as it is built (docs/NATIVE_METAL.md): for now its shader check (NX_METAL_CHECK).
-        target_sources(acnh PRIVATE runtime/src/mtl/mtl_check.mm runtime/src/platform/platform_ios_touch.cpp)
+        target_sources(acnh PRIVATE runtime/src/mtl/mtl_check.mm runtime/src/platform/platform_ios_touch.cpp runtime/src/input/touch_fingers.cpp)
         target_compile_definitions(acnh PRIVATE NX_METAL=1)
         target_link_libraries(acnh PRIVATE nx_mtl)
         # nxnative's NVN -> Metal layer ([video] backend = metal; runtime/src/mtl/nxn_bridge.cpp, docs/NATIVE_METAL.md):
