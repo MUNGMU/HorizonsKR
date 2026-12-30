@@ -13,9 +13,9 @@ ServerStatus check_status() {
     const auto r = rustendo::http_request("GET", api() + "/api/status", {{"Accept", "application/json"}});
     s.http = r.status;
     if (r.status == 200) {
-        s.overall = rustendo::json_str(r.body, "overall");
-        for (const std::string& o : rustendo::json_objects(rustendo::json_member(r.body, "services")))
-            s.services.push_back({rustendo::json_str(o, "name"), rustendo::json_str(o, "state")});
+        const json::Json status = json::parse(r.body);
+        s.overall = status.text("overall");
+        for (const json::Json& o : status.list("services")) s.services.push_back({o.text("name"), o.text("state")});
     }
     // The status page sees the servers from inside; this sees them from here (a firewall, a blocked address). Any
     // HTTP answer from the island services' name means that machine is up.

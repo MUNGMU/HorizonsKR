@@ -114,21 +114,6 @@ static void visitor_party() {
     CHECK(discord::visitor_party_json(h, joined).empty());
 }
 
-static void json_string_basic() {
-    const char* j = R"({"cmd":"DISPATCH","data":{"secret":"ph1:)" P R"(:rustendo:4BYHL"},"evt":"ACTIVITY_JOIN"})";
-    CHECK(discord::json_string(j, "secret") == "ph1:" P ":rustendo:4BYHL");
-    CHECK(discord::json_string(j, "evt") == "ACTIVITY_JOIN");
-    CHECK(!discord::json_string(j, "nonce"));
-    CHECK(!discord::json_string(R"({"secret":12})", "secret"));
-    CHECK(!discord::json_string(R"({"secret":"open)", "secret"));
-}
-
-static void json_string_escapes() {
-    CHECK(discord::json_string(R"({"k" : "a\"b\\c\u0041"})", "k") == "a\"b\\cA");
-    CHECK(!discord::json_string(R"({"k":"\uZZZZ"})", "k"));
-    CHECK(!discord::json_string(R"({"k":"\u00"})", "k"));
-}
-
 static void join_check_ok() {
     CHECK(discord::check_join("ph1:" P ":rustendo:4BYHL", "rustendo", true, false) == discord::JoinCheck::Ok);
 }
@@ -150,16 +135,17 @@ static void join_refused_while_hosting() {
 }
 
 static void join_event_only_dispatch() {
-    CHECK(discord::is_join_event(R"({"cmd":"DISPATCH","data":{"secret":"ph1:)" P R"(:rustendo:4BYHL"},"evt":"ACTIVITY_JOIN"})"));
-    CHECK(!discord::is_join_event(R"({"cmd":"SUBSCRIBE","data":{"evt":"ACTIVITY_JOIN"},"evt":null,"nonce":"2"})"));
-    CHECK(!discord::is_join_event(R"({"cmd":"DISPATCH","data":{},"evt":"READY"})"));
+    const std::string event = R"({"cmd":"DISPATCH","data":{"secret":"ph1:)" P R"(:rustendo:4BYHL"},"evt":"ACTIVITY_JOIN"})";
+    CHECK(discord::join_secret(event) == "ph1:" P ":rustendo:4BYHL");
+    CHECK(discord::join_secret(R"({"cmd":"DISPATCH","data":{},"evt":"ACTIVITY_JOIN"})") == "");
+    CHECK(!discord::join_secret(event.substr(0, event.size() - 1)));  // cut
+    CHECK(!discord::join_secret(R"({"cmd":"SUBSCRIBE","data":{"evt":"ACTIVITY_JOIN"},"evt":null,"nonce":"2"})"));
+    CHECK(!discord::join_secret(R"({"cmd":"DISPATCH","data":{},"evt":"READY"})"));
 }
 
 int main() {
     party_id_not_derived();
     join_event_only_dispatch();
-    json_string_basic();
-    json_string_escapes();
     join_check_ok();
     join_check_mismatch();
     join_check_signed_out();

@@ -33,11 +33,9 @@ std::string party_json(const OnlineHost& h, const std::string& privacy, const st
 // Code): Discord shows them on the host's card. Else "".
 std::string visitor_party_json(const OnlineHost& h, const Secret& joined);
 
-// The first "key":"value" of a JSON text, unescaped (\uXXXX in the Basic Multilingual Plane, as UTF-8)
-std::optional<std::string> json_string(std::string_view json, std::string_view key);
-
-// A frame Discord sent is the ACTIVITY_JOIN event (not the reply to its SUBSCRIBE, which names it too)
-bool is_join_event(std::string_view frame);
+// The secret ("" without one) of a frame that is the ACTIVITY_JOIN event, not the reply to its SUBSCRIBE, which names
+// it too
+std::optional<std::string> join_secret(const std::string& frame);
 
 // Whether a join Discord gave can be made here: the secret's network is the one this game is online through, the
 // player is signed in to it, and not hosting or visiting already

@@ -48,7 +48,7 @@ std::string error_text(const HttpResponse& r) {
 // What the account API refused, as a line the player can act on (docs/RUSTENDO.md, "Error codes"). The
 // server's reasons are matched by their text: it gives no codes of its own.
 std::string refusal(const HttpResponse& r, const std::string& what) {
-    const std::string why = json_str(r.body, "error");
+    const std::string why = json::parse(r.body).text("error");
     const auto says = [&](const char* s) { return why.find(s) != std::string::npos; };
     if (!r.status) return "Rustendo did not answer (" + error_text(r) + "). Check your connection and the server status.";
     if (r.status == 401) return "Your Rustendo sign-in has expired. Sign out, then sign in again.";
@@ -128,20 +128,21 @@ const char* account_file() { return custom() ? "rustendo_account.json" : "rusten
 // GET /api/game/id-token: {id_token, expires_in, nickname}.
 bool fetch_id_token(Account& a, std::string& error) {
     const auto r = api_get("/api/game/id-token");
-    a.nex_token = r.status == 200 ? json_str(r.body, "id_token") : std::string();
+    const json::Json token = json::parse(r.body);
+    a.nex_token = r.status == 200 ? token.text("id_token") : std::string();
     if (a.nex_token.empty()) {
         error = refusal(r, "a game token");
         return false;
     }
-    const uint64_t ttl = json_u64(r.body, "expires_in");
+    const uint64_t ttl = token.u64("expires_in");
     a.nex_expires_unix = now_unix() + (ttl ? ttl : 3600);
     return true;
 }
 
-void read_friend(const std::string& o, Friend& f) {
-    if (!f.nsa) f.nsa = parse_hex16(json_str(o, kNsaField));
-    if (const std::string playing = json_str(o, "playing"); !playing.empty()) {  // the title being played
-        f.status = json_str(o, "online_play") == "true" ? 2 : 1;  // 2: in online play (gates open, visiting)
+void read_friend(const json::Json& o, Friend& f) {
+    if (!f.nsa) f.nsa = parse_hex16(o.text(kNsaField));
+    if (const std::string playing = o.text("playing"); !playing.empty()) {  // the title being played
+        f.status = o.text("online_play") == "true" ? 2 : 1;  // 2: in online play (gates open, visiting)
         f.app_id = playing;
     }
 }
@@ -184,15 +185,9 @@ bool fetched_pinned(const std::string& key) {
         log("rustendo: could not fetch the game servers' keys (%s)", error_text(r).c_str());
         return false;
     }
-    // {"pins": ["<base64>", ...]}: base64 has no quotes or escapes.
-    const std::string arr = json_member(r.body, "pins");
-    g_fetched_pins.clear();
-    for (size_t i = arr.find('"'); i != std::string::npos; i = arr.find('"', i)) {
-        const size_t e = arr.find('"', i + 1);
-        if (e == std::string::npos) break;
-        g_fetched_pins.push_back(arr.substr(i + 1, e - i - 1));
-        i = e + 1;
-    }
+    g_fetched_pins.clear();  // {"pins": ["<base64>", ...]}
+    const json::Json answer = json::parse(r.body);
+    for (const json::Json& pin : answer.list("pins")) g_fetched_pins.push_back(pin.str);
     return known();
 }
 
@@ -258,10 +253,11 @@ bool cloud_save_info(uint64_t title_id, bool& found, CloudSave& out) {
     const auto r = cloud_request("GET", "/api/saves", "", {}, error, kCloudListSeconds);
     if (r.status != 200) return false;
     const std::string id = title_path("", title_id);
-    for (const std::string& o : json_objects(json_member(r.body, "saves"))) {
-        if (json_str(o, "application_id") != id) continue;
-        out.modified = json_u64(o, "modified");
-        out.info = json_str(o, "info");
+    const json::Json answer = json::parse(r.body);
+    for (const json::Json& o : answer.list("saves")) {
+        if (o.text("application_id") != id) continue;
+        out.modified = o.u64("modified");
+        out.info = o.text("info");
         found = true;
     }
     return true;
@@ -276,8 +272,9 @@ bool bcat_list(uint64_t title_id, std::vector<BcatFile>& out, std::string& error
     const auto r = http_request("GET", api() + title_path("/api/bcat/", title_id));
     if (r.status == 404) return true;
     if (r.status != 200) return error = error_text(r), false;
-    for (const std::string& o : json_objects(json_member(r.body, "files")))
-        out.push_back({json_str(o, "directory"), json_str(o, "name"), json_u64(o, "size"), json_str(o, "digest")});
+    const json::Json answer = json::parse(r.body);
+    for (const json::Json& o : answer.list("files"))
+        out.push_back({o.text("directory"), o.text("name"), o.u64("size"), o.text("digest")});
     return true;
 }
 

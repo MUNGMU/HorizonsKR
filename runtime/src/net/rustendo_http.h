@@ -5,8 +5,8 @@
 #include <cstdint>
 #include <map>
 #include <string>
-#include <vector>
 
+#include "util/json.h"
 #include "util/text.h"
 
 namespace nx::rustendo {
@@ -27,10 +27,6 @@ HttpResponse http_request(const std::string& method, const std::string& url,
 
 std::string env_or(const char* name, const std::string& fallback);
 std::string json_escape(const std::string& v);
-std::string json_member(const std::string& obj, const char* key);  // raw value at the top level, "" if absent
-std::string json_str(const std::string& obj, const char* key);     // strings unquoted
-uint64_t json_u64(const std::string& obj, const char* key);
-std::vector<std::string> json_objects(const std::string& arr);
 uint64_t parse_hex16(const std::string& v);  // 16 hex digits, else 0
 uint64_t now_unix();
 // An IP for env, else config key (nullptr: none), else builtin; a host name is resolved once (IPv4 first).

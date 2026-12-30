@@ -299,8 +299,7 @@ constexpr const char* kLogo = "horizonslogo";
 
 // A friend's Join on Discord (ACTIVITY_JOIN): the Dodo Code goes to the game (acnh/online.cpp), which flies when the
 // player is free; a join that can't be made here says why
-void on_join(const std::string& event) {
-    const std::string secret = discord::json_string(event, "secret").value_or("");
+void on_join(const std::string& secret) {
     const OnlineHost h = online_host();
     switch (discord::check_join(secret, discord::join_network(), rustendo::signed_in(), join_busy(h, ldn_net_up()))) {
     case discord::JoinCheck::Ok:
@@ -359,7 +358,8 @@ void presence_thread(Settings s) {
                 long avail = ipc_available(h);
                 if (avail < 0) break;
                 if (avail > 0 && !read_frame(h, reply)) break;
-                if (avail > 0 && discord::is_join_event(reply)) on_join(reply);
+                if (avail > 0)
+                    if (const auto secret = discord::join_secret(reply)) on_join(*secret);
                 if (avail > 0 && reply.find("\"evt\":\"ERROR\"") != std::string::npos)
                     log("discord: %s", reply.substr(0, 300).c_str());
                 if (!avail) std::this_thread::sleep_for(std::chrono::seconds(2));

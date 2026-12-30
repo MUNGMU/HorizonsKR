@@ -43,6 +43,7 @@ extern char** environ;
 #include "discord_url.h"
 #include "launcher.h"
 #include "util/files.h"
+#include "util/json.h"
 #include "util/run_process.h"
 #include "util/sha256.h"
 #include "shortcut.h"
@@ -217,21 +218,6 @@ bool version_numbers(const std::string& s, int out[3]) {
     return std::sscanf(s.c_str() + at, "%d.%d.%d", &out[0], &out[1], &out[2]) == 3;
 }
 
-// The value of "key": "..." in GitHub's JSON (flat strings only).
-std::string json_string(const std::string& json, const char* key) {
-    std::string k = std::string("\"") + key + "\"";
-    size_t at = json.find(k);
-    if (at == std::string::npos) return "";
-    at = json.find('"', json.find(':', at + k.size()) + 1);
-    size_t end = at == std::string::npos ? at : json.find('"', at + 1);
-    return end == std::string::npos ? "" : json.substr(at + 1, end - at - 1);
-}
-
-// The value of "key": "..." after `from` (a release asset's fields follow its name).
-std::string json_string_after(const std::string& json, size_t from, const char* key) {
-    return from == std::string::npos ? "" : json_string(json.substr(from), key);
-}
-
 fs::path make_work_dir();  // below: a new folder of this user's for downloads
 
 // This computer's package in a release (the names tools/release/package_release_*.sh give them).
@@ -274,13 +260,13 @@ void update_check_start() {
         std::error_code ec;
         const fs::path dir = make_work_dir();  // its own folder: the answer decides which file the update downloads
         const fs::path out = dir / "latest-release.json";
-        std::string json;
+        nx::json::Json release;
         if (!dir.empty() && curl_ok({"--connect-timeout", "10", "--max-time", "20", "-H",
                     "Accept: application/vnd.github+json", "-A", "ProjectHorizons-launcher", "-o", path_utf8(out),
                     "https://api.github.com/repos/ProjectHorizons/Horizons/releases/latest"}))
-            json = nx::read_text(out);
+            release = nx::json::parse(nx::read_text(out));
         if (!dir.empty()) fs::remove_all(dir, ec);
-        std::string tag = json_string(json, "tag_name"), url = json_string(json, "html_url");
+        const std::string tag = release.text("tag_name"), url = release.text("html_url");
         int latest[3], mine[3];
         bool newer = version_numbers(tag, latest) && version_numbers(own_version(), mine) &&
                      (latest[0] != mine[0] ? latest[0] > mine[0]
@@ -293,11 +279,12 @@ void update_check_start() {
         // The package for this computer, with GitHub's digest of it ("sha256:<hex>"): without both, no update in place.
         // build.yml names it after the version as typed (v1.1.0's is ProjectHorizons-1.1.0-windows-x64.zip): the tag
         // with and without its "v".
-        size_t at = newer ? json.find("\"" + package_name(tag) + "\"") : std::string::npos;
-        if (newer && at == std::string::npos && tag[0] == 'v')
-            at = json.find("\"" + package_name(tag.substr(1)) + "\"");
-        const std::string asset = json_string_after(json, at, "browser_download_url");
-        const std::string digest = json_string_after(json, at, "digest");
+        std::string asset, digest;
+        for (const nx::json::Json& a : release.list("assets")) {
+            const std::string name = a.text("name");
+            if (newer && (name == package_name(tag) || (tag[0] == 'v' && name == package_name(tag.substr(1)))))
+                asset = a.text("browser_download_url"), digest = a.text("digest");
+        }
         if (is_project_url(asset, "releases/download/") && digest.rfind("sha256:", 0) == 0 && digest.size() == 7 + 64) {
             g_update.asset_url = asset;
             g_update.asset_sha256 = digest.substr(7);

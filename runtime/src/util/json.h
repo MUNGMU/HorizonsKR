@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <cstdlib>
 #include <cstring>
 #include <string>
 #include <vector>
@@ -18,6 +19,11 @@ struct Json {
     // Not std::pair<std::string, Json>: libstdc++ wants a pair's types complete, and Json is not yet.
     std::vector<JsonMember> obj;
     const Json* get(const char* key) const;
+    // A member's text: a string's, a number's or true/false as written; "" for null, a list, an object or no such member.
+    std::string text(const char* key) const;
+    uint64_t u64(const char* key) const { return std::strtoull(text(key).c_str(), nullptr, 10); }
+    const std::vector<Json>& list(const char* key) const&;  // a member's elements; none when it isn't a list
+    void list(const char* key) const&& = delete;  // a loop over a temporary's would read freed memory
 };
 
 struct JsonMember {
@@ -29,6 +35,15 @@ inline const Json* Json::get(const char* key) const {
     for (auto& [k, v] : obj)
         if (k == key) return &v;
     return nullptr;
+}
+inline std::string Json::text(const char* key) const {
+    const Json* v = get(key);
+    return v && v->kind != Null ? v->str : std::string();
+}
+inline const std::vector<Json>& Json::list(const char* key) const& {
+    static const std::vector<Json> none;
+    const Json* v = get(key);
+    return v ? v->arr : none;
 }
 
 inline void put_utf8(std::string& out, uint32_t cp) {
@@ -165,5 +180,11 @@ struct Parser {
         return true;
     }
 };
+
+// The value of a whole text; Null, whose members are all missing, when it isn't JSON.
+inline Json parse(const std::string& text) {
+    Json v;
+    return Parser{text}.value(v) ? v : Json{};
+}
 
 }  // namespace nx::json

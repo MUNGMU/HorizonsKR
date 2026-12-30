@@ -83,123 +83,6 @@ std::string json_escape(const std::string& v) {
     return out;
 }
 
-std::string json_get_string(const std::string& json, const char* key) {
-    const std::string pat = std::string("\"") + key + "\"";
-    size_t i = json.find(pat);
-    if (i == std::string::npos) return {};
-    i = json.find(':', i + pat.size());
-    if (i == std::string::npos) return {};
-    i = json.find_first_not_of(" \t\r\n", i + 1);
-    if (i == std::string::npos) return {};
-    if (json[i] == '"') {
-        size_t j = i + 1;
-        std::string out;
-        while (j < json.size() && json[j] != '"') {
-            if (json[j] == '\\' && j + 1 < json.size()) {
-                out += json[j + 1];
-                j += 2;
-                continue;
-            }
-            out += json[j++];
-        }
-        return out;
-    }
-    size_t j = json.find_first_of(",}\r\n ", i);
-    return trim(json.substr(i, j == std::string::npos ? std::string::npos : j - i));
-}
-
-uint64_t json_get_u64(const std::string& json, const char* key) {
-    return std::strtoull(json_get_string(json, key).c_str(), nullptr, 10);
-}
-
-// End of the JSON value (object, array or string) starting at i: one past its closing character, npos if cut.
-size_t json_value_end(const std::string& j, size_t i) {
-    if (i >= j.size()) return std::string::npos;
-    if (j[i] == '"') {
-        for (size_t k = i + 1; k < j.size(); k++) {
-            if (j[k] == '\\')
-                k++;
-            else if (j[k] == '"')
-                return k + 1;
-        }
-        return std::string::npos;
-    }
-    int depth = 0;
-    for (size_t k = i; k < j.size(); k++) {
-        const char ch = j[k];
-        if (ch == '"') {
-            k = json_value_end(j, k);
-            if (k == std::string::npos) return k;
-            k--;
-        } else if (ch == '{' || ch == '[') {
-            depth++;
-        } else if (ch == '}' || ch == ']') {
-            if (--depth == 0) return k + 1;
-        }
-    }
-    return std::string::npos;
-}
-
-// The raw value of a member of an object at its top level (nested objects are skipped), "" if absent.
-std::string json_member(const std::string& obj, const char* key) {
-    const std::string pat = std::string("\"") + key + "\"";
-    int depth = 0;
-    for (size_t k = 0; k < obj.size(); k++) {
-        const char ch = obj[k];
-        if (ch == '{' || ch == '[') {
-            depth++;
-        } else if (ch == '}' || ch == ']') {
-            depth--;
-        } else if (ch == '"') {
-            if (depth == 1 && obj.compare(k, pat.size(), pat) == 0) {
-                size_t v = obj.find(':', k + pat.size());
-                if (v == std::string::npos) return {};
-                v = obj.find_first_not_of(" \t\r\n", v + 1);
-                if (v == std::string::npos) return {};
-                const bool nested = obj[v] == '{' || obj[v] == '[' || obj[v] == '"';
-                const size_t e = nested ? json_value_end(obj, v) : obj.find_first_of(",}]", v);
-                return e == std::string::npos ? std::string() : obj.substr(v, e - v);
-            }
-            const size_t e = json_value_end(obj, k);
-            if (e == std::string::npos) return {};
-            k = e - 1;
-        }
-    }
-    return {};
-}
-
-// A member as text: strings unquoted (simple escapes dropped), numbers and literals as written.
-std::string json_str(const std::string& obj, const char* key) {
-    std::string v = trim(json_member(obj, key));
-    if (v.size() >= 2 && v.front() == '"') {
-        std::string out;
-        for (size_t k = 1; k + 1 < v.size(); k++) {
-            if (v[k] == '\\' && k + 2 < v.size()) k++;
-            out += v[k];
-        }
-        return out;
-    }
-    return v == "null" ? std::string() : v;
-}
-
-uint64_t json_u64(const std::string& obj, const char* key) {
-    return std::strtoull(json_str(obj, key).c_str(), nullptr, 10);
-}
-
-// The objects of an array value.
-std::vector<std::string> json_objects(const std::string& arr) {
-    std::vector<std::string> out;
-    for (size_t k = 1; k < arr.size();) {
-        k = arr.find('{', k);
-        if (k == std::string::npos) break;
-        const size_t e = json_value_end(arr, k);
-        if (e == std::string::npos) break;
-        out.push_back(arr.substr(k, e - k));
-        k = e;
-    }
-    return out;
-}
-
 uint64_t parse_hex16(const std::string& v) {
     if (v.size() != 16 || v.find_first_not_of("0123456789abcdefABCDEF") != std::string::npos) return 0;
     return std::strtoull(v.c_str(), nullptr, 16);
@@ -422,14 +305,15 @@ bool exchange_token(const std::string& form, Account& out) {
     if (r.status != 200) {
         std::string err = r.error.empty() ? ("token exchange failed (HTTP " + std::to_string(r.status) + ")") : r.error;
         // nothing else of the body
-        if (const std::string code = oauth_error_code(json_str(r.body, "error")); !code.empty()) err += ": " + code;
+        if (const std::string code = oauth_error_code(json::parse(r.body).text("error")); !code.empty()) err += ": " + code;
         set_error(err);
         return false;
     }
-    out.access_token = json_str(r.body, "access_token");
+    const json::Json token = json::parse(r.body);
+    out.access_token = token.text("access_token");
     // Each refresh rotates the refresh token (the old one stops working a minute later): always keep the new one.
-    if (std::string rt = json_str(r.body, "refresh_token"); !rt.empty()) out.refresh_token = rt;
-    const uint64_t expires = json_u64(r.body, "expires_in");
+    if (std::string rt = token.text("refresh_token"); !rt.empty()) out.refresh_token = rt;
+    const uint64_t expires = token.u64("expires_in");
     out.access_expires_unix = now_unix() + (expires ? expires : 3600);
     out.signed_in = !out.access_token.empty();
     if (!out.signed_in) {
@@ -441,11 +325,12 @@ bool exchange_token(const std::string& form, Account& out) {
                             {"X-Nextendo-Client-Id", client_id()},
                             {"Accept", "application/json"}});
     if (ui.status == 200) {  // fills what it has; a refresh keeps the identity already known
-        std::string name = json_str(ui.body, "username");
-        if (name.empty()) name = json_str(ui.body, "name");
+        const json::Json user = json::parse(ui.body);
+        std::string name = user.text("username");
+        if (name.empty()) name = user.text("name");
         if (!name.empty()) out.username = name;
-        if (std::string fc = json_str(ui.body, "friend_code"); !fc.empty()) out.friend_code = fc;
-        if (uint64_t pid = json_u64(ui.body, "pid")) out.pid = pid;
+        if (std::string fc = user.text("friend_code"); !fc.empty()) out.friend_code = fc;
+        if (uint64_t pid = user.u64("pid")) out.pid = pid;
     }
     return true;
 }
@@ -541,17 +426,17 @@ void load_account() {
     }
     std::ostringstream ss;
     ss << in.rdbuf();
-    const std::string j = ss.str();
+    const json::Json j = json::parse(ss.str());
     Account a;
-    a.access_token = json_get_string(j, "access_token");
-    a.refresh_token = json_get_string(j, "refresh_token");
-    a.username = json_get_string(j, "username");
-    a.friend_code = json_get_string(j, "friend_code");
-    a.nex_token = json_get_string(j, "nex_token");
-    a.pid = json_get_u64(j, "pid");
-    a.access_expires_unix = json_get_u64(j, "access_expires_unix");
-    a.nex_expires_unix = json_get_u64(j, "nex_expires_unix");
-    a.nsa = parse_hex16(json_get_string(j, "nsa"));
+    a.access_token = j.text("access_token");
+    a.refresh_token = j.text("refresh_token");
+    a.username = j.text("username");
+    a.friend_code = j.text("friend_code");
+    a.nex_token = j.text("nex_token");
+    a.pid = j.u64("pid");
+    a.access_expires_unix = j.u64("access_expires_unix");
+    a.nex_expires_unix = j.u64("nex_expires_unix");
+    a.nsa = parse_hex16(j.text("nsa"));
     a.signed_in = !a.access_token.empty();
     std::lock_guard lk(g_mu);
     g_account = std::move(a);
@@ -818,7 +703,7 @@ bool fetch_nex_token() {
 static bool fetch_nsa() {
     auto r = api_get("/api/me");
     if (r.status != 200) return false;
-    const uint64_t nsa = parse_hex16(json_str(r.body, rustendo::kNsaField));
+    const uint64_t nsa = parse_hex16(json::parse(r.body).text(rustendo::kNsaField));
     if (!nsa) return false;
     Account a = account();
     a.nsa = nsa;
@@ -840,20 +725,20 @@ bool ensure_online_identity() {
 
 namespace {
 
-Friend parse_friend(const std::string& o) {
+Friend parse_friend(const json::Json& o) {
     Friend f;
-    f.pid = json_u64(o, "pid");
-    f.name = json_str(o, "name");
-    if (f.name.empty()) f.name = json_str(o, "username");
-    f.friend_code = json_str(o, "friend_code");
-    f.favorite = json_str(o, "favorite") == "true";
+    f.pid = o.u64("pid");
+    f.name = o.text("name");
+    if (f.name.empty()) f.name = o.text("username");
+    f.friend_code = o.text("friend_code");
+    f.favorite = o.text("favorite") == "true";
     rustendo::read_friend(o, f);
     return f;
 }
 
-std::vector<Friend> parse_friends(const std::string& arr) {
+std::vector<Friend> parse_friends(const std::vector<json::Json>& list) {
     std::vector<Friend> out;
-    for (const std::string& o : json_objects(arr))
+    for (const json::Json& o : list)
         if (Friend f = parse_friend(o); f.pid || f.nsa) out.push_back(std::move(f));
     return out;
 }
@@ -864,9 +749,10 @@ bool fetch_friend_lists(FriendLists& out) {
     if (account().access_token.empty()) return false;
     auto r = api_get("/api/friends");
     if (r.status != 200) return false;
-    out.friends = parse_friends(json_member(r.body, "friends"));
-    out.incoming = parse_friends(json_member(r.body, rustendo::kIncomingField));
-    out.outgoing = parse_friends(json_member(r.body, rustendo::kOutgoingField));
+    const json::Json lists = json::parse(r.body);
+    out.friends = parse_friends(lists.list("friends"));
+    out.incoming = parse_friends(lists.list(rustendo::kIncomingField));
+    out.outgoing = parse_friends(lists.list(rustendo::kOutgoingField));
     out.loaded = true;
     return true;
 }
@@ -959,8 +845,9 @@ bool api_post(const std::string& path, const std::string& body, std::string& mes
     auto r = send();
     if (r.status == 0) r = send();
     if (r.status == 401 && refresh_session()) r = send();
-    message = json_str(r.body, "error");
-    if (message.empty()) message = json_str(r.body, "message");
+    const json::Json answer = json::parse(r.body);
+    message = answer.text("error");
+    if (message.empty()) message = answer.text("message");
     if (message.empty() && r.status != 200 && r.status != 201)
         message = r.status ? "Rustendo answered HTTP " + std::to_string(r.status) + "." : "Rustendo did not answer.";
     if (r.status >= 200 && r.status < 300) {

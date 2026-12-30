@@ -13,6 +13,7 @@
 #include <vector>
 
 #include "net/rustendo_client.h"
+#include "util/json.h"
 
 namespace nx::rustendo {
 
@@ -43,7 +44,7 @@ constexpr const char* kTlsPinsKey = "online.rustendo.tls_pins";  // config: a cu
 // the game as is). False with error set when refused.
 bool fetch_id_token(Account& a, std::string& error);
 // A friend entry's Rustendo fields: baas_id, and "playing"/"online_play" for its presence.
-void read_friend(const std::string& obj, Friend& f);
+void read_friend(const json::Json& obj, Friend& f);
 // Blocking (a worker thread): send a request by friend code, or answer one (by friend code, from the request list).
 // `message` is what to show the player.
 bool send_friend_request(const std::string& friend_code, std::string& message);
