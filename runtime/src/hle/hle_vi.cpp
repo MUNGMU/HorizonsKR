@@ -255,15 +255,7 @@ void vsync_thread() {
 }
 
 void GetDisplayVsyncEvent(CPU& c) {  // (os::SystemEventType*, Display*)
-    auto r = std::make_shared<KEvent>(), w = std::make_shared<KEvent>();
-    r->state = w->state = g_vsync;
-    uint32_t hr = handle_add(r), hw = handle_add(w);
-    uint64_t attach = find_symbol("_ZN2nn2os17AttachSystemEventEPNS0_15SystemEventTypeEjbjbNS0_14EventClearModeE");
-    uint64_t saved[8];
-    for (int k = 0; k < 8; k++) saved[k] = c.x[k];
-    c.x[1] = hr, c.x[2] = 1, c.x[3] = hw, c.x[4] = 1, c.x[5] = 1;  // x0: the SystemEventType; 1: AutoClear
-    call(c, attach);
-    for (int k = 0; k < 8; k++) c.x[k] = saved[k];
+    attach_system_event(c, c.x[0], g_vsync);
     static std::once_flag once;
     std::call_once(once, [] { std::thread(vsync_thread).detach(); });
     c.x[0] = 0;

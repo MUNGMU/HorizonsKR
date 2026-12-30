@@ -345,23 +345,7 @@ void write_application_area(const void* data, uint32_t size) {
 void bind_system_event(CPU& c, uint64_t guest_out, int event_slot) {
     if (!guest_out) return;
     auto state = std::make_shared<EventState>();
-    auto read_ev = std::make_shared<KEvent>();
-    auto write_ev = std::make_shared<KEvent>();
-    read_ev->state = write_ev->state = state;
-    const uint32_t hr = handle_add(read_ev);
-    const uint32_t hw = handle_add(write_ev);
-    static const uint64_t attach =
-        find_symbol("_ZN2nn2os17AttachSystemEventEPNS0_15SystemEventTypeEjbjbNS0_14EventClearModeE");
-    if (!attach) return;
-    const uint64_t saved[8] = {c.x[0], c.x[1], c.x[2], c.x[3], c.x[4], c.x[5], c.x[6], c.x[7]};
-    c.x[0] = guest_out;
-    c.x[1] = hr;
-    c.x[2] = 1;
-    c.x[3] = hw;
-    c.x[4] = 1;
-    c.x[5] = 0;  // ManualClear (same as nn::os::CreateSystemEvent for NFP)
-    call(c, attach);
-    for (int i = 0; i < 8; i++) c.x[i] = saved[i];
+    attach_system_event(c, guest_out, state, EventClear::Manual);  // as nn::os::CreateSystemEvent for NFP
     set_event_slot(event_slot, std::move(state));
 }
 

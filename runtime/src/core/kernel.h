@@ -92,6 +92,9 @@ void hle_lock_mutex(CPU& c);  // nn::os::LockMutex
 void hle_unlock_mutex(CPU& c);
 
 uint32_t handle_add(std::shared_ptr<KObject> o);
+enum class EventClear : uint64_t { Manual = 0, Auto = 1 };  // nn::os::EventClearMode
+// nn::os::AttachSystemEvent: the game's `event` (a SystemEventType*) gets new handles of `state`. x0 to x7 stay.
+void attach_system_event(CPU& c, uint64_t event, std::shared_ptr<EventState> state, EventClear clear = EventClear::Auto);
 std::shared_ptr<KObject> handle_get(uint32_t h);
 void handle_close(uint32_t h);
 void notify_all();

@@ -234,16 +234,7 @@ void GetState(CPU& c) {
 void AttachStateChangeEvent(CPU& c) {
     const uint64_t out = c.x[0];
     auto e = std::make_shared<EventState>();
-    auto r = std::make_shared<KEvent>(), w = std::make_shared<KEvent>();
-    r->state = w->state = e;
-    uint32_t hr = handle_add(r), hw = handle_add(w);
-    static const uint64_t attach =
-        find_symbol("_ZN2nn2os17AttachSystemEventEPNS0_15SystemEventTypeEjbjbNS0_14EventClearModeE");
-    uint64_t saved[8];
-    for (int k = 0; k < 8; k++) saved[k] = c.x[k];
-    c.x[0] = out, c.x[1] = hr, c.x[2] = 1, c.x[3] = hw, c.x[4] = 1, c.x[5] = 1;  // auto clear
-    if (attach) call(c, attach);
-    for (int k = 0; k < 8; k++) c.x[k] = saved[k];
+    attach_system_event(c, out, e);
     std::lock_guard lk(g_lock);
     g_state_event = e;
     if (enabled()) log("ldn: AttachStateChangeEvent(%#llx)", (unsigned long long)out);

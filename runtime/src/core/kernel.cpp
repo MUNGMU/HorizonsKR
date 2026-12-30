@@ -53,6 +53,22 @@ uint32_t handle_add(std::shared_ptr<KObject> o) {
     return h;
 }
 
+void attach_system_event(CPU& c, uint64_t event, std::shared_ptr<EventState> state, EventClear clear) {
+    static const uint64_t attach =
+        find_symbol("_ZN2nn2os17AttachSystemEventEPNS0_15SystemEventTypeEjbjbNS0_14EventClearModeE");
+    if (!attach) return;
+    auto r = std::make_shared<KEvent>(), w = std::make_shared<KEvent>();
+    r->state = w->state = std::move(state);
+    uint64_t saved[8];
+    std::copy_n(c.x, 8, saved);
+    c.x[0] = event;
+    c.x[1] = handle_add(r), c.x[2] = 1;  // the handles, and that the event closes them
+    c.x[3] = handle_add(w), c.x[4] = 1;
+    c.x[5] = uint64_t(clear);
+    call(c, attach);
+    std::copy_n(saved, 8, c.x);
+}
+
 std::shared_ptr<KObject> handle_get(uint32_t h) {
     std::lock_guard lk(g_k);
     if (h == kPseudoCurrentThread && t_self) return t_self->self.lock();

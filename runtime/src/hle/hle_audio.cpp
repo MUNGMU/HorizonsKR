@@ -160,25 +160,7 @@ void InitializeAudioOutParameter(CPU& c) { *as<AudioOutParameter>(c.x[0]) = {}; 
 
 void OpenDefaultAudioOut(CPU& c) {  // (AudioOut*, os::SystemEvent*, const AudioOutParameter&)
     uint64_t out = c.x[0], sysev = c.x[1];
-    if (sysev) {
-    // Give the guest a system event backed by our kernel event: nn::os::AttachSystemEvent(type, read, managed,
-    // write, managed, clear mode = manual).
-    auto w = std::make_shared<KEvent>();
-    auto r = std::make_shared<KEvent>();
-    w->state = r->state = g_out.event;
-    uint32_t hr = handle_add(r), hw = handle_add(w);
-    uint64_t attach = find_symbol("_ZN2nn2os17AttachSystemEventEPNS0_15SystemEventTypeEjbjbNS0_14EventClearModeE");
-    uint64_t saved[8];
-    for (int k = 0; k < 8; k++) saved[k] = c.x[k];
-    c.x[0] = sysev;
-    c.x[1] = hr;
-    c.x[2] = 1;
-    c.x[3] = hw;
-    c.x[4] = 1;
-    c.x[5] = 1;  // manual clear
-    call(c, attach);
-    for (int k = 0; k < 8; k++) c.x[k] = saved[k];
-    }
+    if (sysev) attach_system_event(c, sysev, g_out.event);
     const auto* asked = as<AudioOutParameter>(c.x[2]);
     log("audio: AudioOut opened (%u Hz, %u channels asked; %d output channels)", asked->sample_rate,
         asked->channel_count, active_output_channels());
@@ -679,15 +661,7 @@ void OpenAudioRenderer(CPU& c) {
 constexpr const char* kOutputName = "AudioTvOutput";
 
 void AcquireAudioDeviceNotificationForOutput(CPU& c) {  // (os::SystemEvent*): an event that is never signaled
-    auto w = std::make_shared<KEvent>(), r = std::make_shared<KEvent>();
-    r->state = w->state = std::make_shared<EventState>();
-    uint32_t hr = handle_add(r), hw = handle_add(w);
-    uint64_t attach = find_symbol("_ZN2nn2os17AttachSystemEventEPNS0_15SystemEventTypeEjbjbNS0_14EventClearModeE");
-    uint64_t saved[8];
-    for (int k = 0; k < 8; k++) saved[k] = c.x[k];
-    c.x[1] = hr, c.x[2] = 1, c.x[3] = hw, c.x[4] = 1, c.x[5] = 1;  // x0: the SystemEvent's SystemEventType
-    call(c, attach);
-    for (int k = 0; k < 8; k++) c.x[k] = saved[k];
+    attach_system_event(c, c.x[0], std::make_shared<EventState>());
     c.x[0] = 0;
 }
 
