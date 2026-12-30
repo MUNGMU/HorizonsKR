@@ -1412,6 +1412,12 @@ std::string hz_fit_text(std::string text, float room, ImFont* f, float fs) {
     return text + "…";
 }
 
+void hz_next_input(const char* id) {
+    ImGuiContext& ctx = *ImGui::GetCurrentContext();
+    if (ctx.NavActivateId == ImGui::GetID(id) && ctx.NavInputSource == ImGuiInputSource_Gamepad)
+        ctx.NavActivateFlags |= ImGuiActivateFlags_PreferInput;
+}
+
 int hz_value(ImVec2 p, float width, float h, const char* text, ImU32 col, bool arrows, float scale, const ThemeFonts& fonts,
              float* used) {
     ImDrawList* dl = ImGui::GetWindowDrawList();

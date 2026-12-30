@@ -130,6 +130,8 @@ bool hz_nav_driving();
 // Left / right on a focused value: -1, 1 or 0 from the arrow keys or, with `pad`, the d-pad and left stick (repeating
 // while held). `pad` false where the d-pad's press already moved to an item beside it.
 int hz_value_step(bool pad = true);
+// Right before the text field `id`: a controller's A on it opens it for typing.
+void hz_next_input(const char* id);
 // An on/off switch at the right of a to b, centred on its height: a pill track, teal when on and kHzDim when off, its
 // cream knob sliding across (eased per item: call it right after the switch's item).
 void hz_switch(ImDrawList* dl, ImVec2 a, ImVec2 b, bool on, float scale);

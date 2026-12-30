@@ -1422,9 +1422,7 @@ void friends_rows() {
         const char* send = tr("online.friends.send");
         const float send_w = button_width(send);
         ImGui::SetNextItemWidth(w - send_w - ImGui::GetStyle().ItemSpacing.x);
-        ImGuiContext& ctx = *ImGui::GetCurrentContext();
-        if (ctx.NavActivateId == ImGui::GetID("##friend_code") && ctx.NavInputSource == ImGuiInputSource_Gamepad)
-            ctx.NavActivateFlags |= ImGuiActivateFlags_PreferInput;
+        nx::ui::hz_next_input("##friend_code");
         ImGui::InputTextWithHint("##friend_code", "SW-0000-0000-0000", code, sizeof code);
         nav_item();
         bool focused = ImGui::IsItemFocused();
@@ -1480,9 +1478,7 @@ void page_online() {
                     std::snprintf(buf, sizeof buf, "%s", it->second.c_str());
                     const std::string id = std::string("##") + key;
                     ImGui::SetNextItemWidth(w);
-                    ImGuiContext& ctx = *ImGui::GetCurrentContext();
-                    if (ctx.NavActivateId == ImGui::GetID(id.c_str()) && ctx.NavInputSource == ImGuiInputSource_Gamepad)
-                        ctx.NavActivateFlags |= ImGuiActivateFlags_PreferInput;
+                    nx::ui::hz_next_input(id.c_str());
                     if (ImGui::InputText(id.c_str(), buf, sizeof buf, flags)) save_game_ini(key, it->second = buf);
                     nav_item();
                     return ImGui::IsItemFocused();
@@ -1560,9 +1556,7 @@ void page_online() {
             setting_line(tr("online.join"), tr("online.join.desc"), [&](float w, float, bool) {
                 const float test_w = join[0] ? button_width(tr("online.join.test")) : 0.0f;
                 ImGui::SetNextItemWidth(join[0] ? w - test_w - ImGui::GetStyle().ItemSpacing.x : w);
-                ImGuiContext& ctx = *ImGui::GetCurrentContext();
-                if (ctx.NavActivateId == ImGui::GetID("##join") && ctx.NavInputSource == ImGuiInputSource_Gamepad)
-                    ctx.NavActivateFlags |= ImGuiActivateFlags_PreferInput;
+                nx::ui::hz_next_input("##join");
                 if (ImGui::InputText("##join", join, sizeof join)) save_game_ini("online.join", join);
                 nav_item();
                 bool focused = ImGui::IsItemFocused();

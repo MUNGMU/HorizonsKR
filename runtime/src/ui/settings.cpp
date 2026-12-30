@@ -892,9 +892,7 @@ void page_friends() {
     row("online.friends.add", add_desc.c_str(), [&](float w) {
         static char code[40] = {};
         ImGui::SetNextItemWidth(w);
-        ImGuiContext& ctx = *ImGui::GetCurrentContext();
-        if (ctx.NavActivateId == ImGui::GetID("##friend_code") && ctx.NavInputSource == ImGuiInputSource_Gamepad)
-            ctx.NavActivateFlags |= ImGuiActivateFlags_PreferInput;
+        hz_next_input("##friend_code");
         ImGui::InputTextWithHint("##friend_code", "SW-0000-0000-0000", code, sizeof code);
         page_nav_item();
         // under the code, in the value's column (the next line would start at the page's left edge)
@@ -1105,9 +1103,7 @@ void page_online() {
                     std::snprintf(buf, sizeof buf, "%s", it->second.c_str());
                     const std::string id = std::string("##") + key;
                     ImGui::SetNextItemWidth(w);
-                    ImGuiContext& ctx = *ImGui::GetCurrentContext();
-                    if (ctx.NavActivateId == ImGui::GetID(id.c_str()) && ctx.NavInputSource == ImGuiInputSource_Gamepad)
-                        ctx.NavActivateFlags |= ImGuiActivateFlags_PreferInput;
+                    hz_next_input(id.c_str());
                     if (ImGui::InputText(id.c_str(), buf, sizeof buf, flags)) {
                         store(key, it->second = buf);
                         // Out of the room joined with the old settings (Join again for the new ones); during a
@@ -1198,9 +1194,7 @@ void page_online() {
                     std::snprintf(join, sizeof join, "%s", config_get("online.join").c_str());
                 }
                 ImGui::SetNextItemWidth(w);
-                ImGuiContext& ctx = *ImGui::GetCurrentContext();
-                if (ctx.NavActivateId == ImGui::GetID("##online_join") && ctx.NavInputSource == ImGuiInputSource_Gamepad)
-                    ctx.NavActivateFlags |= ImGuiActivateFlags_PreferInput;
+                hz_next_input("##online_join");
                 if (ImGui::InputText("##online_join", join, sizeof join)) store("online.join", join);
                 page_nav_item();
                 if (ImGui::IsItemDeactivatedAfterEdit()) address_check_start(join);
