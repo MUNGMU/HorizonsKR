@@ -1884,31 +1884,10 @@ VkImageView storage_view(VkCommandBuffer cb, uint64_t texture, const ImageShape&
     VkImageViewType type = view_type(shape);
     auto& d = dummies[type];
     if (!d.image) {
-        VkImageCreateInfo ci{VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO};
-        ci.imageType = type == VK_IMAGE_VIEW_TYPE_3D ? VK_IMAGE_TYPE_3D : VK_IMAGE_TYPE_2D;
-        ci.format = VK_FORMAT_R32_UINT;
-        ci.extent = {1, 1, 1};
-        ci.mipLevels = 1;
-        ci.arrayLayers = 1;
-        ci.samples = VK_SAMPLE_COUNT_1_BIT;
-        ci.usage = VK_IMAGE_USAGE_STORAGE_BIT;
-        p_vkCreateImage(vk_device(), &ci, nullptr, &d.image);
-        VkMemoryRequirements req{};
-        p_vkGetImageMemoryRequirements(vk_device(), d.image, &req);
-        VkMemoryAllocateInfo ai{VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO};
-        ai.allocationSize = req.size;
-        ai.memoryTypeIndex = memory_type(req.memoryTypeBits, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
-        p_vkAllocateMemory(vk_device(), &ai, nullptr, &d.memory);
-        p_vkBindImageMemory(vk_device(), d.image, d.memory, 0);
-        VkImageViewCreateInfo vi{VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO};
-        vi.image = d.image;
-        vi.viewType = type == VK_IMAGE_VIEW_TYPE_3D ? VK_IMAGE_VIEW_TYPE_3D
-                      : (type == VK_IMAGE_VIEW_TYPE_2D_ARRAY ? VK_IMAGE_VIEW_TYPE_2D_ARRAY : VK_IMAGE_VIEW_TYPE_2D);
-        vi.format = ci.format;
-        vi.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
-        p_vkCreateImageView(vk_device(), &vi, nullptr, &d.view);
-        d.aspect = VK_IMAGE_ASPECT_COLOR_BIT;
-        d.format = ci.format;
+        VkImageCreateInfo ci = image_2d(VK_FORMAT_R32_UINT, 1, 1, VK_IMAGE_USAGE_STORAGE_BIT);
+        if (type == VK_IMAGE_VIEW_TYPE_3D) ci.imageType = VK_IMAGE_TYPE_3D;
+        const bool as_is = type == VK_IMAGE_VIEW_TYPE_3D || type == VK_IMAGE_VIEW_TYPE_2D_ARRAY;
+        if (!make_image(ci, d, VK_IMAGE_ASPECT_COLOR_BIT, as_is ? type : VK_IMAGE_VIEW_TYPE_2D)) return VK_NULL_HANDLE;
     }
     transition(cb, d, VK_IMAGE_LAYOUT_GENERAL);
     return d.view;

@@ -78,34 +78,9 @@ struct State {
     uint64_t generated = 0;
 } g;
 
-void destroy_image(GpuImage& img) {
-    VkDevice d = vk_device();
-    if (img.view) p_vkDestroyImageView(d, img.view, nullptr);
-    if (img.image) p_vkDestroyImage(d, img.image, nullptr);
-    if (img.memory) p_vkFreeMemory(d, img.memory, nullptr);
-    img = GpuImage{};
-}
-
-bool make_image(GpuImage& img, VkFormat format, uint32_t w, uint32_t h, VkImageUsageFlags usage) {
-    VkDevice d = vk_device();
-    VkImageCreateInfo ci{VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO};
-    ci.imageType = VK_IMAGE_TYPE_2D, ci.format = format, ci.extent = {std::max(w, 1u), std::max(h, 1u), 1};
-    ci.mipLevels = 1, ci.arrayLayers = 1, ci.samples = VK_SAMPLE_COUNT_1_BIT, ci.tiling = VK_IMAGE_TILING_OPTIMAL;
-    ci.usage = usage | VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;
-    if (p_vkCreateImage(d, &ci, nullptr, &img.image) != VK_SUCCESS) return false;
-    VkMemoryRequirements req{};
-    p_vkGetImageMemoryRequirements(d, img.image, &req);
-    VkMemoryAllocateInfo ai{VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO};
-    ai.allocationSize = req.size, ai.memoryTypeIndex = memory_type(req.memoryTypeBits, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
-    if (p_vkAllocateMemory(d, &ai, nullptr, &img.memory) != VK_SUCCESS) return false;
-    p_vkBindImageMemory(d, img.image, img.memory, 0);
-    VkImageViewCreateInfo vi{VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO};
-    vi.image = img.image, vi.viewType = VK_IMAGE_VIEW_TYPE_2D, vi.format = format;
-    vi.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
-    if (p_vkCreateImageView(d, &vi, nullptr, &img.view) != VK_SUCCESS) return false;
-    img.format = format, img.width = ci.extent.width, img.height = ci.extent.height;
-    img.rendered = true;
-    return true;
+bool make_storage_image(GpuImage& img, VkFormat format, uint32_t w, uint32_t h, VkImageUsageFlags usage) {
+    usage |= VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;
+    return img.rendered = make_image(image_2d(format, std::max(w, 1u), std::max(h, 1u), usage), img);
 }
 
 constexpr size_t kImageCount = 2 * (1 + 4) + 2 + 3;
@@ -136,15 +111,15 @@ bool make_images(uint32_t w, uint32_t h, VkFormat format) {
     const VkImageUsageFlags dump = VK_IMAGE_USAGE_TRANSFER_SRC_BIT;  // NX_DUMP_FRAMES, and the blit to the swapchain
     bool ok = true;
     for (int k = 0; k < 2; k++) {
-        ok = ok && make_image(g.final_[k], VK_FORMAT_R16G16B16A16_SFLOAT, div_up(w, 16), div_up(h, 16), 0);
+        ok = ok && make_storage_image(g.final_[k], VK_FORMAT_R16G16B16A16_SFLOAT, div_up(w, 16), div_up(h, 16), 0);
         for (uint32_t l = 0; l < 4; l++)
-            ok = ok && make_image(g.luma[k][l], VK_FORMAT_R16_SFLOAT, div_up(w, 4u << l), div_up(h, 4u << l), 0);
+            ok = ok && make_storage_image(g.luma[k][l], VK_FORMAT_R16_SFLOAT, div_up(w, 4u << l), div_up(h, 4u << l), 0);
     }
     for (uint32_t l = 0; l < 2; l++)
-        ok = ok && make_image(g.field[l], VK_FORMAT_R16G16B16A16_SFLOAT, div_up(w, l ? 16 : 32), div_up(h, l ? 16 : 32), 0);
-    ok = ok && make_image(g.fine, VK_FORMAT_R16G16B16A16_SFLOAT, div_up(w, 16), div_up(h, 16), 0);
-    ok = ok && make_image(g.gen, VK_FORMAT_R8G8B8A8_UNORM, w, h, dump);
-    ok = ok && make_image(g.unmatched, VK_FORMAT_R32_UINT, 1, 1, VK_IMAGE_USAGE_TRANSFER_DST_BIT);
+        ok = ok && make_storage_image(g.field[l], VK_FORMAT_R16G16B16A16_SFLOAT, div_up(w, l ? 16 : 32), div_up(h, l ? 16 : 32), 0);
+    ok = ok && make_storage_image(g.fine, VK_FORMAT_R16G16B16A16_SFLOAT, div_up(w, 16), div_up(h, 16), 0);
+    ok = ok && make_storage_image(g.gen, VK_FORMAT_R8G8B8A8_UNORM, w, h, dump);
+    ok = ok && make_storage_image(g.unmatched, VK_FORMAT_R32_UINT, 1, 1, VK_IMAGE_USAGE_TRANSFER_DST_BIT);
     if (!ok) {
         log("nvn/fg: images for %ux%u could not be made: frame generation off", w, h);
         return false;
@@ -164,42 +139,17 @@ bool init() {
         log("nvn/fg: R16F is not a filtered storage format here: frame generation off");
         return false;
     }
-    VkSamplerCreateInfo si{VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO};
-    si.magFilter = si.minFilter = VK_FILTER_LINEAR;
-    si.addressModeU = si.addressModeV = si.addressModeW = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
-    if (p_vkCreateSampler(d, &si, nullptr, &g.sampler) != VK_SUCCESS) return false;
+    if (!(g.sampler = make_clamp_sampler(VK_FILTER_LINEAR))) return false;
     VkDescriptorSetLayoutBinding b[8] = {};
     for (uint32_t k = 0; k < 8; k++) {
         b[k].binding = k, b[k].descriptorCount = 1, b[k].stageFlags = VK_SHADER_STAGE_COMPUTE_BIT;
         b[k].descriptorType = k < 4 ? VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER : VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;
         if (k < 4) b[k].pImmutableSamplers = &g.sampler;
     }
-    VkDescriptorSetLayoutCreateInfo dli{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO};
-    dli.bindingCount = 8, dli.pBindings = b;
-    if (p_vkCreateDescriptorSetLayout(d, &dli, nullptr, &g.set_layout) != VK_SUCCESS) return false;
-    VkPushConstantRange push{VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(Push)};
-    VkPipelineLayoutCreateInfo pli{VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO};
-    pli.setLayoutCount = 1, pli.pSetLayouts = &g.set_layout;
-    pli.pushConstantRangeCount = 1, pli.pPushConstantRanges = &push;
-    if (p_vkCreatePipelineLayout(d, &pli, nullptr, &g.layout) != VK_SUCCESS) return false;
-    struct Code {
-        const uint32_t* words;
-        size_t bytes;
-    } code[kPassCount] = {{kFgLuma, sizeof kFgLuma}, {kFgSearch, sizeof kFgSearch}, {kFgSmooth, sizeof kFgSmooth},
-                          {kFgSynth, sizeof kFgSynth}};
-    for (int k = 0; k < kPassCount; k++) {
-        VkShaderModuleCreateInfo mi{VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO};
-        mi.codeSize = code[k].bytes, mi.pCode = code[k].words;
-        VkShaderModule m = VK_NULL_HANDLE;
-        if (p_vkCreateShaderModule(d, &mi, nullptr, &m) != VK_SUCCESS) return false;
-        VkComputePipelineCreateInfo ci{VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO};
-        ci.stage = {VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO};
-        ci.stage.stage = VK_SHADER_STAGE_COMPUTE_BIT, ci.stage.module = m, ci.stage.pName = "main";
-        ci.layout = g.layout;
-        VkResult r = p_vkCreateComputePipelines(d, pipeline_cache(), 1, &ci, nullptr, &g.pipes[k]);
-        p_vkDestroyShaderModule(d, m, nullptr);
-        if (r != VK_SUCCESS) return false;
-    }
+    if (!make_layouts(b, sizeof(Push), g.set_layout, g.layout)) return false;
+    const std::span<const uint32_t> code[kPassCount] = {kFgLuma, kFgSearch, kFgSmooth, kFgSynth};
+    for (int k = 0; k < kPassCount; k++)
+        if (make_compute_pipeline(code[k], g.layout, g.pipes[k]) != VK_SUCCESS) return false;
     // Timestamps, where the queue has them.
     uint32_t n = 0;
     p_vkGetPhysicalDeviceQueueFamilyProperties(vk_physical(), &n, nullptr);

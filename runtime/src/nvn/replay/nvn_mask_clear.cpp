@@ -130,17 +130,14 @@ bool integer_format(VkFormat f) {
     }
 }
 
-VkShaderModule make_module(const uint32_t* code, size_t words) {
-    VkShaderModuleCreateInfo ci{VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO};
-    ci.codeSize = words * 4;
-    ci.pCode = code;
-    VkShaderModule m = VK_NULL_HANDLE;
-    if (p_vkCreateShaderModule(vk_device(), &ci, nullptr, &m) != VK_SUCCESS) log("nvn/vk: mask clear shader rejected");
+VkShaderModule make_module(std::span<const uint32_t> code) {
+    VkShaderModule m = make_shader_module(code);
+    if (!m) log("nvn/vk: mask clear shader rejected");
     return m;
 }
 
 VkShaderModule vertex_module() {
-    static VkShaderModule m = make_module(kVertex, sizeof kVertex / 4);
+    static VkShaderModule m = make_module(kVertex);
     return m;
 }
 
@@ -153,7 +150,7 @@ VkShaderModule fragment_module(uint32_t slot) {
         // OpDecorate (word count 4, opcode 71) <id> Location (30) <literal>: the only one in this module.
         for (size_t k = 5; k + 3 < code.size(); k += code[k] >> 16 ? code[k] >> 16 : 1)
             if (code[k] == 0x00040047u && code[k + 2] == 30u) code[k + 3] = slot;
-        modules[slot] = make_module(code.data(), code.size());
+        modules[slot] = make_module(code);
     }
     return modules[slot];
 }

@@ -52,34 +52,9 @@ struct Scratch {
 };
 
 bool make_scratch(Scratch& s, uint32_t w, uint32_t h) {
-    VkDevice d = vk_device();
-    VkImageCreateInfo ii{VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO};
-    ii.imageType = VK_IMAGE_TYPE_2D;
-    ii.format = VK_FORMAT_R8G8B8A8_UNORM;
-    ii.extent = {w, h, 1};
-    ii.mipLevels = ii.arrayLayers = 1;
-    ii.samples = VK_SAMPLE_COUNT_1_BIT;
-    ii.tiling = VK_IMAGE_TILING_OPTIMAL;
-    ii.usage = VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
-    if (p_vkCreateImage(d, &ii, nullptr, &s.image) != VK_SUCCESS) return false;
-    VkMemoryRequirements req{};
-    p_vkGetImageMemoryRequirements(d, s.image, &req);
-    VkMemoryAllocateInfo ai{VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO};
-    ai.allocationSize = req.size;
-    ai.memoryTypeIndex = memory_type(req.memoryTypeBits, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
-    if (p_vkAllocateMemory(d, &ai, nullptr, &s.image_memory) != VK_SUCCESS) return false;
-    p_vkBindImageMemory(d, s.image, s.image_memory, 0);
-    VkBufferCreateInfo bi{VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO};
-    bi.size = uint64_t(w) * h * 4;
-    bi.usage = VK_BUFFER_USAGE_TRANSFER_DST_BIT;
-    if (p_vkCreateBuffer(d, &bi, nullptr, &s.buffer) != VK_SUCCESS) return false;
-    p_vkGetBufferMemoryRequirements(d, s.buffer, &req);
-    ai.allocationSize = req.size;
-    ai.memoryTypeIndex =
-        memory_type(req.memoryTypeBits, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
-    if (p_vkAllocateMemory(d, &ai, nullptr, &s.buffer_memory) != VK_SUCCESS) return false;
-    p_vkBindBufferMemory(d, s.buffer, s.buffer_memory, 0);
-    return true;
+    return make_image(image_2d(VK_FORMAT_R8G8B8A8_UNORM, w, h, VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT),
+                      s.image, s.image_memory) &&
+           make_buffer(uint64_t(w) * h * 4, VK_BUFFER_USAGE_TRANSFER_DST_BIT, s.buffer, s.buffer_memory);
 }
 
 void write_ppm(const Scratch& s, uint32_t w, uint32_t h, uint64_t frame, uint64_t texture) {
@@ -318,18 +293,8 @@ bool frame_dump_record(VkCommandBuffer cb, GpuImage& img) {
     if (g_readback.size < size) {
         if (g_readback.buffer) p_vkDestroyBuffer(d, g_readback.buffer, nullptr);
         if (g_readback.memory) p_vkFreeMemory(d, g_readback.memory, nullptr);
-        VkBufferCreateInfo bi{VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO};
-        bi.size = size;
-        bi.usage = VK_BUFFER_USAGE_TRANSFER_DST_BIT;
-        p_vkCreateBuffer(d, &bi, nullptr, &g_readback.buffer);
-        VkMemoryRequirements req{};
-        p_vkGetBufferMemoryRequirements(d, g_readback.buffer, &req);
-        VkMemoryAllocateInfo ai{VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO};
-        ai.allocationSize = req.size;
-        ai.memoryTypeIndex =
-            memory_type(req.memoryTypeBits, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
-        p_vkAllocateMemory(d, &ai, nullptr, &g_readback.memory);
-        p_vkBindBufferMemory(d, g_readback.buffer, g_readback.memory, 0);
+        g_readback.size = 0;
+        if (!make_buffer(size, VK_BUFFER_USAGE_TRANSFER_DST_BIT, g_readback.buffer, g_readback.memory)) return false;
         g_readback.size = size;
     }
     VkBufferImageCopy r{};

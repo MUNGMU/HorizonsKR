@@ -1063,29 +1063,15 @@ void retire_image(std::shared_ptr<GpuImage> img) {
 // being recorded is retired (as images in the grave). Falls back to the ring if allocation fails.
 Upload staging_alloc(uint64_t size) {
     g_staging_count++, g_staging_bytes += size;
-    VkDevice d = vk_device();
-    VkBufferCreateInfo bi{VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO};
-    bi.size = size;
-    bi.usage = VK_BUFFER_USAGE_TRANSFER_SRC_BIT | VK_BUFFER_USAGE_STORAGE_BUFFER_BIT;  // storage: the ASTC decoder's
     VkBuffer buffer = VK_NULL_HANDLE;
-    if (p_vkCreateBuffer(d, &bi, nullptr, &buffer) != VK_SUCCESS) return upload_alloc(size, 16);
-    VkMemoryRequirements req{};
-    p_vkGetBufferMemoryRequirements(d, buffer, &req);
-    VkMemoryAllocateInfo ai{VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO};
-    ai.allocationSize = req.size;
-    ai.memoryTypeIndex =
-        memory_type(req.memoryTypeBits, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
     VkDeviceMemory memory = VK_NULL_HANDLE;
-    void* p = nullptr;
-    if (p_vkAllocateMemory(d, &ai, nullptr, &memory) != VK_SUCCESS || p_vkBindBufferMemory(d, buffer, memory, 0) ||
-        p_vkMapMemory(d, memory, 0, VK_WHOLE_SIZE, 0, &p) != VK_SUCCESS) {
-        p_vkDestroyBuffer(d, buffer, nullptr);
-        if (memory) p_vkFreeMemory(d, memory, nullptr);
+    uint8_t* p = nullptr;
+    // storage: the ASTC decoder's
+    if (!make_buffer(size, VK_BUFFER_USAGE_TRANSFER_SRC_BIT | VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, buffer, memory, &p))
         return upload_alloc(size, 16);
-    }
     std::lock_guard lk(g_grave_lock);
     g_staging.push_back({g_submitted + 1, buffer, memory});
-    return {buffer, 0, static_cast<uint8_t*>(p)};
+    return {buffer, 0, p};
 }
 
 std::shared_ptr<GpuImage> reuse_image(const Texture& t) {

@@ -406,11 +406,8 @@ struct Pass {
     // the target); the main pass then sharpens it (RCAS) into the swapchain image.
     VkRenderPass easu_pass = VK_NULL_HANDLE;
     VkPipeline easu = VK_NULL_HANDLE, rcas = VK_NULL_HANDLE;
-    VkImage inter = VK_NULL_HANDLE;
-    VkDeviceMemory inter_memory = VK_NULL_HANDLE;
-    VkImageView inter_view = VK_NULL_HANDLE;
+    GpuImage inter;
     VkFramebuffer inter_fb = VK_NULL_HANDLE;
-    uint32_t inter_w = 0, inter_h = 0;
     // What `inter` holds: a frame presented again (VSync, a display faster than the game) is not upscaled again.
     VkImageView inter_src = VK_NULL_HANDLE;
     uint64_t inter_present = 0;
@@ -497,48 +494,24 @@ float fsr_sharpness() {  // stops of sharpening: 0 the most, 2 none (FSR's own d
     });
 }
 
-// The intermediate image for a picture of w x h pixels on the target, made again when the size changes.
-bool fsr_inter(uint32_t w, uint32_t h) {
-    if (g.inter && g.inter_w == w && g.inter_h == h) return true;
-    VkDevice d = vk_device();
-    if (g.inter) {  // a new size means a new window: the swapchain was remade, which waited for the queue
-        p_vkDestroyFramebuffer(d, g.inter_fb, nullptr);
-        p_vkDestroyImageView(d, g.inter_view, nullptr);
-        p_vkDestroyImage(d, g.inter, nullptr);
-        p_vkFreeMemory(d, g.inter_memory, nullptr);
-        g.inter = VK_NULL_HANDLE, g.inter_view = VK_NULL_HANDLE, g.inter_fb = VK_NULL_HANDLE;
-        g.inter_memory = VK_NULL_HANDLE, g.inter_src = VK_NULL_HANDLE;
-    }
-    VkImageCreateInfo ci{VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO};
-    ci.imageType = VK_IMAGE_TYPE_2D, ci.format = VK_FORMAT_R16G16B16A16_SFLOAT, ci.extent = {w, h, 1};
-    ci.mipLevels = 1, ci.arrayLayers = 1, ci.samples = VK_SAMPLE_COUNT_1_BIT, ci.tiling = VK_IMAGE_TILING_OPTIMAL;
-    ci.usage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;
-    if (p_vkCreateImage(d, &ci, nullptr, &g.inter) != VK_SUCCESS) return false;
-    VkMemoryRequirements req{};
-    p_vkGetImageMemoryRequirements(d, g.inter, &req);
-    VkMemoryAllocateInfo ai{VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO};
-    ai.allocationSize = req.size, ai.memoryTypeIndex = memory_type(req.memoryTypeBits, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
-    if (p_vkAllocateMemory(d, &ai, nullptr, &g.inter_memory) != VK_SUCCESS) return false;
-    p_vkBindImageMemory(d, g.inter, g.inter_memory, 0);
-    VkImageViewCreateInfo vi{VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO};
-    vi.image = g.inter, vi.viewType = VK_IMAGE_VIEW_TYPE_2D, vi.format = ci.format;
-    vi.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
-    if (p_vkCreateImageView(d, &vi, nullptr, &g.inter_view) != VK_SUCCESS) return false;
-    VkFramebufferCreateInfo fi{VK_STRUCTURE_TYPE_FRAMEBUFFER_CREATE_INFO};
-    fi.renderPass = g.easu_pass, fi.attachmentCount = 1, fi.pAttachments = &g.inter_view;
-    fi.width = w, fi.height = h, fi.layers = 1;
-    if (p_vkCreateFramebuffer(d, &fi, nullptr, &g.inter_fb) != VK_SUCCESS) return false;
-    g.inter_w = w, g.inter_h = h;
-    return true;
+void destroy_inter() {
+    if (g.inter_fb) p_vkDestroyFramebuffer(vk_device(), g.inter_fb, nullptr);
+    destroy_image(g.inter);
+    g.inter_fb = VK_NULL_HANDLE, g.inter_src = VK_NULL_HANDLE;
 }
 
-VkShaderModule module(const uint32_t* code, size_t bytes) {
-    VkShaderModuleCreateInfo ci{VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO};
-    ci.codeSize = bytes;
-    ci.pCode = code;
-    VkShaderModule m = VK_NULL_HANDLE;
-    p_vkCreateShaderModule(vk_device(), &ci, nullptr, &m);
-    return m;
+// The intermediate image for a picture of w x h pixels on the target, made again when the size changes.
+bool fsr_inter(uint32_t w, uint32_t h) {
+    if (g.inter_fb && g.inter.width == w && g.inter.height == h) return true;
+    destroy_inter();  // a new size means a new window: the swapchain was remade, which waited for the queue
+    if (!make_image(image_2d(VK_FORMAT_R16G16B16A16_SFLOAT, w, h, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT), g.inter))
+        return false;
+    VkFramebufferCreateInfo fi{VK_STRUCTURE_TYPE_FRAMEBUFFER_CREATE_INFO};
+    fi.renderPass = g.easu_pass, fi.attachmentCount = 1, fi.pAttachments = &g.inter.view;
+    fi.width = w, fi.height = h, fi.layers = 1;
+    if (p_vkCreateFramebuffer(vk_device(), &fi, nullptr, &g.inter_fb) == VK_SUCCESS) return true;
+    g.inter_fb = VK_NULL_HANDLE;
+    return false;
 }
 
 void destroy_targets() {
@@ -546,18 +519,13 @@ void destroy_targets() {
     for (VkFramebuffer f : g.framebuffers) p_vkDestroyFramebuffer(d, f, nullptr);
     for (VkImageView v : g.views) p_vkDestroyImageView(d, v, nullptr);
     g.framebuffers.clear(), g.views.clear();
-    if (g.inter_fb) p_vkDestroyFramebuffer(d, g.inter_fb, nullptr);
-    if (g.inter_view) p_vkDestroyImageView(d, g.inter_view, nullptr);
-    if (g.inter) p_vkDestroyImage(d, g.inter, nullptr);
-    if (g.inter_memory) p_vkFreeMemory(d, g.inter_memory, nullptr);
-    g.inter_fb = VK_NULL_HANDLE, g.inter_view = VK_NULL_HANDLE, g.inter = VK_NULL_HANDLE;
-    g.inter_memory = VK_NULL_HANDLE, g.inter_src = VK_NULL_HANDLE, g.inter_w = g.inter_h = 0;
+    destroy_inter();
 }
 
 // A full-target triangle drawn with the fragment shader `code` in render pass `pass` (g.layout).
 bool build_pipeline(VkRenderPass pass, const uint32_t* code, size_t bytes, VkPipeline* out, bool blended = false) {
     VkDevice d = vk_device();
-    VkShaderModule vs = module(kVertex, sizeof kVertex), fs = module(code, bytes);
+    VkShaderModule vs = make_shader_module(kVertex), fs = make_shader_module({code, bytes / 4});
     VkPipelineShaderStageCreateInfo stages[2] = {{VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO},
                                                  {VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO}};
     stages[0].stage = VK_SHADER_STAGE_VERTEX_BIT, stages[0].module = vs, stages[0].pName = "main";
@@ -658,21 +626,11 @@ bool make_pipeline(VkFormat format) {
     rpi.dependencyCount = 1, rpi.pDependencies = &dep;
     if (p_vkCreateRenderPass(d, &rpi, nullptr, &g.render_pass) != VK_SUCCESS) return false;
 
-    VkSamplerCreateInfo si{VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO};
-    si.magFilter = si.minFilter = VK_FILTER_LINEAR;
-    si.addressModeU = si.addressModeV = si.addressModeW = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
-    if (p_vkCreateSampler(d, &si, nullptr, &g.sampler) != VK_SUCCESS) return false;
+    if (!(g.sampler = make_clamp_sampler(VK_FILTER_LINEAR))) return false;
     VkDescriptorSetLayoutBinding b[2] = {
         {0, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, &g.sampler},
         {1, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr}};
-    VkDescriptorSetLayoutCreateInfo dli{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO};
-    dli.bindingCount = 2, dli.pBindings = b;
-    if (p_vkCreateDescriptorSetLayout(d, &dli, nullptr, &g.set_layout) != VK_SUCCESS) return false;
-    VkPushConstantRange push{VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(Push)};
-    VkPipelineLayoutCreateInfo pli{VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO};
-    pli.setLayoutCount = 1, pli.pSetLayouts = &g.set_layout;
-    pli.pushConstantRangeCount = 1, pli.pPushConstantRanges = &push;
-    if (p_vkCreatePipelineLayout(d, &pli, nullptr, &g.layout) != VK_SUCCESS) return false;
+    if (!make_layouts(b, sizeof(Push), g.set_layout, g.layout, VK_SHADER_STAGE_FRAGMENT_BIT)) return false;
 
     // HDR: the picture is encoded for the display by the main pass, and FSR's and FXAA's shaders write it as it is: off.
     const bool hdr = g_hdr != HdrOutput::Off;
@@ -894,7 +852,7 @@ bool present_pass_record(VkCommandBuffer cb, GpuImage& src, const int32_t* crop,
             g.inter_src = src.view, g.inter_present = g_replay_presents, g.inter_push = e;
         }
         rcas_set = descriptor_set(g.set_layout);
-        VkDescriptorImageInfo ri{g.sampler, g.inter_view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
+        VkDescriptorImageInfo ri{g.sampler, g.inter.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
         VkWriteDescriptorSet rw[2] = {w[0], w[1]};
         rw[0].dstSet = rcas_set, rw[0].pImageInfo = &ri;
         rw[1].dstSet = rcas_set;
@@ -981,19 +939,8 @@ GpuImage* present_pass_test_target() {
     const char* e = std::getenv("NX_PRESENT_TEST");
     uint32_t w = 0, h = 0, deg = 0;
     if (!e || std::sscanf(e, "%ux%u:%u", &w, &h, &deg) < 2 || !w || !h) return nullptr;
-    VkDevice d = vk_device();
-    VkImageCreateInfo ci{VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO};
-    ci.imageType = VK_IMAGE_TYPE_2D, ci.format = VK_FORMAT_R8G8B8A8_UNORM, ci.extent = {w, h, 1};
-    ci.mipLevels = 1, ci.arrayLayers = 1, ci.samples = VK_SAMPLE_COUNT_1_BIT, ci.tiling = VK_IMAGE_TILING_OPTIMAL;
-    ci.usage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
-    if (p_vkCreateImage(d, &ci, nullptr, &img.image) != VK_SUCCESS) return nullptr;
-    VkMemoryRequirements req{};
-    p_vkGetImageMemoryRequirements(d, img.image, &req);
-    VkMemoryAllocateInfo ai{VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO};
-    ai.allocationSize = req.size, ai.memoryTypeIndex = memory_type(req.memoryTypeBits, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
-    p_vkAllocateMemory(d, &ai, nullptr, &img.memory);
-    p_vkBindImageMemory(d, img.image, img.memory, 0);
-    img.format = VK_FORMAT_R8G8B8A8_UNORM, img.width = w, img.height = h;
+    if (!make_image(image_2d(VK_FORMAT_R8G8B8A8_UNORM, w, h, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT), img))
+        return nullptr;
     VkSurfaceTransformFlagBitsKHR t = deg == 90    ? VK_SURFACE_TRANSFORM_ROTATE_90_BIT_KHR
                                       : deg == 180 ? VK_SURFACE_TRANSFORM_ROTATE_180_BIT_KHR
                                       : deg == 270 ? VK_SURFACE_TRANSFORM_ROTATE_270_BIT_KHR

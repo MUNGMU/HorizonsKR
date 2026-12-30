@@ -28,34 +28,12 @@ VkImageView dummy_view(VkCommandBuffer cb, const ImageShape& shape) {
     auto& d = dummies()[type];
     if (d.image) return d.view;
     bool cube = type == VK_IMAGE_VIEW_TYPE_CUBE || type == VK_IMAGE_VIEW_TYPE_CUBE_ARRAY;
-    VkImageCreateInfo ci{VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO};
-    ci.flags = cube ? VK_IMAGE_CREATE_CUBE_COMPATIBLE_BIT : 0;
-    ci.imageType = type == VK_IMAGE_VIEW_TYPE_3D ? VK_IMAGE_TYPE_3D
-                   : (type == VK_IMAGE_VIEW_TYPE_1D || type == VK_IMAGE_VIEW_TYPE_1D_ARRAY) ? VK_IMAGE_TYPE_1D
-                                                                                            : VK_IMAGE_TYPE_2D;
-    ci.format = shape.depth ? VK_FORMAT_D32_SFLOAT : VK_FORMAT_R8G8B8A8_UNORM;
-    ci.extent = {1, 1, 1};
-    ci.mipLevels = 1;
-    ci.arrayLayers = cube ? 6 : 1;
-    ci.samples = VK_SAMPLE_COUNT_1_BIT;
-    ci.usage = VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT;
-    p_vkCreateImage(vk_device(), &ci, nullptr, &d.image);
-    VkMemoryRequirements req{};
-    p_vkGetImageMemoryRequirements(vk_device(), d.image, &req);
-    VkMemoryAllocateInfo ai{VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO};
-    ai.allocationSize = req.size;
-    ai.memoryTypeIndex = memory_type(req.memoryTypeBits, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
-    p_vkAllocateMemory(vk_device(), &ai, nullptr, &d.memory);
-    p_vkBindImageMemory(vk_device(), d.image, d.memory, 0);
-    d.format = ci.format;
-    d.aspect = shape.depth ? VK_IMAGE_ASPECT_DEPTH_BIT : VK_IMAGE_ASPECT_COLOR_BIT;
-    d.layers = ci.arrayLayers;
-    VkImageViewCreateInfo vi{VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO};
-    vi.image = d.image;
-    vi.viewType = type;
-    vi.format = ci.format;
-    vi.subresourceRange = {d.aspect, 0, 1, 0, ci.arrayLayers};
-    p_vkCreateImageView(vk_device(), &vi, nullptr, &d.view);
+    VkImageCreateInfo ci = image_2d(shape.depth ? VK_FORMAT_D32_SFLOAT : VK_FORMAT_R8G8B8A8_UNORM, 1, 1,
+                                    VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT);
+    if (cube) ci.flags = VK_IMAGE_CREATE_CUBE_COMPATIBLE_BIT, ci.arrayLayers = 6;
+    if (type == VK_IMAGE_VIEW_TYPE_3D) ci.imageType = VK_IMAGE_TYPE_3D;
+    if (type == VK_IMAGE_VIEW_TYPE_1D || type == VK_IMAGE_VIEW_TYPE_1D_ARRAY) ci.imageType = VK_IMAGE_TYPE_1D;
+    if (!make_image(ci, d, shape.depth ? VK_IMAGE_ASPECT_DEPTH_BIT : VK_IMAGE_ASPECT_COLOR_BIT, type)) return VK_NULL_HANDLE;
     transition(cb, d, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
     VkImageSubresourceRange r{d.aspect, 0, 1, 0, ci.arrayLayers};
     if (shape.depth) {

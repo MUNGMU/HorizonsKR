@@ -648,22 +648,12 @@ bool make_hudless_images(VkExtent2D extent) {
         p_vkDestroyImage(g_device, g_hudless[k], nullptr), p_vkFreeMemory(g_device, g_hudless_mem[k], nullptr);
     g_hudless.clear(), g_hudless_mem.clear();
     for (uint32_t k = 0; k < kHudlessImages; k++) {
-        VkImageCreateInfo ci{VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO};
-        ci.imageType = VK_IMAGE_TYPE_2D, ci.format = g_sc_format, ci.extent = {extent.width, extent.height, 1};
-        ci.mipLevels = 1, ci.arrayLayers = 1, ci.samples = VK_SAMPLE_COUNT_1_BIT, ci.tiling = VK_IMAGE_TILING_OPTIMAL;
-        ci.usage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
         VkImage img = VK_NULL_HANDLE;
-        if (p_vkCreateImage(g_device, &ci, nullptr, &img) != VK_SUCCESS) return false;
-        VkMemoryRequirements req{};
-        p_vkGetImageMemoryRequirements(g_device, img, &req);
-        VkMemoryAllocateInfo ai{VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO};
-        ai.allocationSize = req.size, ai.memoryTypeIndex = memory_type(req.memoryTypeBits, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
         VkDeviceMemory mem = VK_NULL_HANDLE;
-        if (p_vkAllocateMemory(g_device, &ai, nullptr, &mem) != VK_SUCCESS) {
-            p_vkDestroyImage(g_device, img, nullptr);
+        if (!make_image(image_2d(g_sc_format, extent.width, extent.height,
+                                 VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT),
+                        img, mem))
             return false;
-        }
-        p_vkBindImageMemory(g_device, img, mem, 0);
         g_hudless.push_back(img), g_hudless_mem.push_back(mem);
     }
     g_hudless_extent = extent, g_hudless_format = g_sc_format;
@@ -907,27 +897,7 @@ VkDescriptorPool make_descriptor_pool(uint32_t scale) {
 }
 
 bool make_upload_buffer(uint64_t size, VkBuffer& buffer, VkDeviceMemory& memory, uint8_t*& ptr) {
-    buffer = VK_NULL_HANDLE, memory = VK_NULL_HANDLE, ptr = nullptr;
-    VkBufferCreateInfo bi{VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO};
-    bi.size = size;
-    bi.usage = kUploadUsage;
-    if (p_vkCreateBuffer(g_device, &bi, nullptr, &buffer) != VK_SUCCESS) return false;
-    VkMemoryRequirements req{};
-    p_vkGetBufferMemoryRequirements(g_device, buffer, &req);
-    VkMemoryAllocateInfo ai{VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO};
-    ai.allocationSize = req.size;
-    ai.memoryTypeIndex = upload_memory_type(req.memoryTypeBits);  // nvn_caps.cpp (NX_RING_CACHED)
-    void* p = nullptr;
-    if (p_vkAllocateMemory(g_device, &ai, nullptr, &memory) != VK_SUCCESS ||
-        p_vkBindBufferMemory(g_device, buffer, memory, 0) != VK_SUCCESS ||
-        p_vkMapMemory(g_device, memory, 0, VK_WHOLE_SIZE, 0, &p) != VK_SUCCESS) {
-        p_vkDestroyBuffer(g_device, buffer, nullptr);
-        if (memory) p_vkFreeMemory(g_device, memory, nullptr);
-        buffer = VK_NULL_HANDLE, memory = VK_NULL_HANDLE;
-        return false;
-    }
-    ptr = static_cast<uint8_t*>(p);
-    return true;
+    return make_buffer(size, kUploadUsage, buffer, memory, &ptr, upload_memory_type);
 }
 
 namespace {

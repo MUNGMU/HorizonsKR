@@ -150,32 +150,14 @@ struct AstcDecoder {
 // tools/shaders/astc/decode.comp's pipeline. Null when the device refuses it (logged).
 const AstcDecoder* make_astc_decoder() {
     static AstcDecoder a;
-    VkDevice d = vk_device();
     VkDescriptorSetLayoutBinding b[2] = {{0, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, VK_SHADER_STAGE_COMPUTE_BIT, nullptr},
                                          {1, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, VK_SHADER_STAGE_COMPUTE_BIT, nullptr}};
-    VkDescriptorSetLayoutCreateInfo dli{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO};
-    dli.bindingCount = 2, dli.pBindings = b;
-    VkPushConstantRange push{VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(AstcPush)};
-    VkPipelineLayoutCreateInfo pli{VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO};
-    pli.setLayoutCount = 1, pli.pSetLayouts = &a.set;
-    pli.pushConstantRangeCount = 1, pli.pPushConstantRanges = &push;
-    VkShaderModuleCreateInfo mi{VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO};
-    mi.codeSize = sizeof kAstcDecode, mi.pCode = kAstcDecode;
-    VkShaderModule sm = VK_NULL_HANDLE;
-    if (p_vkCreateDescriptorSetLayout(d, &dli, nullptr, &a.set) != VK_SUCCESS ||
-        p_vkCreatePipelineLayout(d, &pli, nullptr, &a.layout) != VK_SUCCESS ||
-        p_vkCreateShaderModule(d, &mi, nullptr, &sm) != VK_SUCCESS) {
+    if (!make_layouts(b, sizeof(AstcPush), a.set, a.layout)) {
         log("nvn/vk: ASTC decode shader refused: ASTC decoded on the CPU");
         return nullptr;
     }
-    VkComputePipelineCreateInfo ci{VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO};
-    ci.stage = {VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO};
-    ci.stage.stage = VK_SHADER_STAGE_COMPUTE_BIT, ci.stage.module = sm, ci.stage.pName = "main";
-    ci.layout = a.layout;
     const uint64_t t0 = plat::monotonic_ns();
-    VkResult r = p_vkCreateComputePipelines(d, pipeline_cache(), 1, &ci, nullptr, &a.pipeline);
-    p_vkDestroyShaderModule(d, sm, nullptr);
-    if (r != VK_SUCCESS) {
+    if (const VkResult r = make_compute_pipeline(kAstcDecode, a.layout, a.pipeline); r != VK_SUCCESS) {
         log("nvn/vk: ASTC decode pipeline failed (%d): ASTC decoded on the CPU", int(r));
         return nullptr;
     }

@@ -308,22 +308,7 @@ void finish(Pending& slot) {
 
 // A host-visible buffer of `size` bytes for the readback; false (and `p` cleared) when there is none.
 bool alloc_readback(Pending& p, uint64_t size) {
-    VkDevice d = vk_device();
-    VkBufferCreateInfo bi{VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO};
-    bi.size = size;
-    bi.usage = VK_BUFFER_USAGE_TRANSFER_DST_BIT;
-    if (p_vkCreateBuffer(d, &bi, nullptr, &p.buffer) != VK_SUCCESS) return p = {}, false;
-    VkMemoryRequirements req{};
-    p_vkGetBufferMemoryRequirements(d, p.buffer, &req);
-    VkMemoryAllocateInfo ai{VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO};
-    ai.allocationSize = req.size;
-    ai.memoryTypeIndex = memory_type(req.memoryTypeBits, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
-    if (p_vkAllocateMemory(d, &ai, nullptr, &p.memory) != VK_SUCCESS) {
-        p_vkDestroyBuffer(d, p.buffer, nullptr);
-        return p = {}, false;
-    }
-    p_vkBindBufferMemory(d, p.buffer, p.memory, 0);
-    return true;
+    return make_buffer(size, VK_BUFFER_USAGE_TRANSFER_DST_BIT, p.buffer, p.memory) || (p = {}, false);
 }
 
 // The camera's photo: the game drew it into a linear RGBA8 texture and passed that texture's memory to

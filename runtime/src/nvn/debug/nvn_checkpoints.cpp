@@ -52,24 +52,11 @@ volatile uint32_t* g_words = nullptr;
 
 bool init() {
     static const bool ok = [] {
-        VkDevice d = vk_device();
-        VkBufferCreateInfo bi{VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO};
-        bi.size = (kMarks + 1) * 4;
-        bi.usage = VK_BUFFER_USAGE_TRANSFER_SRC_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT;
-        if (p_vkCreateBuffer(d, &bi, nullptr, &g_buffer) != VK_SUCCESS) return false;
-        VkMemoryRequirements req{};
-        p_vkGetBufferMemoryRequirements(d, g_buffer, &req);
-        VkMemoryAllocateInfo ai{VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO};
-        ai.allocationSize = req.size;
-        ai.memoryTypeIndex =
-            memory_type(req.memoryTypeBits, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
         VkDeviceMemory memory = VK_NULL_HANDLE;
-        void* p = nullptr;
-        if (p_vkAllocateMemory(d, &ai, nullptr, &memory) != VK_SUCCESS ||
-            p_vkBindBufferMemory(d, g_buffer, memory, 0) != VK_SUCCESS ||
-            p_vkMapMemory(d, memory, 0, VK_WHOLE_SIZE, 0, &p) != VK_SUCCESS)
+        uint8_t* p = nullptr;
+        if (!make_buffer((kMarks + 1) * 4, VK_BUFFER_USAGE_TRANSFER_SRC_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT, g_buffer, memory, &p))
             return false;
-        g_words = static_cast<volatile uint32_t*>(p);
+        g_words = reinterpret_cast<volatile uint32_t*>(p);
         for (uint32_t k = 0; k < kMarks; k++) g_words[k] = 0;
         g_words[kMarks] = 1;
         return true;

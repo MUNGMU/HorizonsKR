@@ -994,39 +994,17 @@ GpuImage* sampled_bound_depth(const Targets& tt) {
 GpuImage* depth_copy(VkCommandBuffer cb, GpuImage& depth) {
     DepthCopy& c = g_depth_copies[{depth.width, depth.height, depth.format}];
     if (!c.img.image) {
-        VkDevice d = vk_device();
-        VkImageCreateInfo ci{VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO};
+        VkImageCreateInfo ci =
+            image_2d(depth.format, depth.width, depth.height, VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT);
         ci.flags = depth.mutable_format ? VK_IMAGE_CREATE_MUTABLE_FORMAT_BIT : 0;
-        ci.imageType = VK_IMAGE_TYPE_2D, ci.format = depth.format, ci.extent = {depth.width, depth.height, 1};
-        ci.mipLevels = 1, ci.arrayLayers = 1, ci.samples = VK_SAMPLE_COUNT_1_BIT, ci.tiling = VK_IMAGE_TILING_OPTIMAL;
-        ci.usage = VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT;
-        VkMemoryRequirements req{};
-        VkMemoryAllocateInfo ai{VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO};
-        VkImageViewCreateInfo vi{VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO};
-        bool ok = p_vkCreateImage(d, &ci, nullptr, &c.img.image) == VK_SUCCESS;
-        if (ok) {
-            p_vkGetImageMemoryRequirements(d, c.img.image, &req);
-            ai.allocationSize = req.size;
-            ai.memoryTypeIndex = memory_type(req.memoryTypeBits, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
-            ok = p_vkAllocateMemory(d, &ai, nullptr, &c.img.memory) == VK_SUCCESS;
-        }
-        if (ok) {
-            p_vkBindImageMemory(d, c.img.image, c.img.memory, 0);
-            vi.image = c.img.image, vi.viewType = VK_IMAGE_VIEW_TYPE_2D, vi.format = depth.format;
-            vi.subresourceRange = {VK_IMAGE_ASPECT_DEPTH_BIT, 0, 1, 0, 1};
-            ok = p_vkCreateImageView(d, &vi, nullptr, &c.img.view) == VK_SUCCESS;
-        }
-        if (!ok) {
-            if (c.img.view) p_vkDestroyImageView(d, c.img.view, nullptr);
-            if (c.img.image) p_vkDestroyImage(d, c.img.image, nullptr);
-            if (c.img.memory) p_vkFreeMemory(d, c.img.memory, nullptr);
+        if (!make_image(ci, c.img, VK_IMAGE_ASPECT_DEPTH_BIT)) {
             g_depth_copies.erase({depth.width, depth.height, depth.format});
             static bool logged = false;
             if (!logged) logged = true, log("nvn: no image to copy a sampled depth target into: sampled as bound");
             return nullptr;
         }
         GpuImage& g = c.img;
-        g.format = depth.format, g.aspect = depth.aspect, g.width = depth.width, g.height = depth.height;
+        g.aspect = depth.aspect;
         g.swizzle = depth.swizzle, g.nvn_format = depth.nvn_format, g.mutable_format = depth.mutable_format;
         g.uw = depth.uw, g.sx = depth.sx, g.sy = depth.sy;
         log("nvn: a draw samples the depth it tests: drawn with a copy (%ux%u)", depth.width, depth.height);

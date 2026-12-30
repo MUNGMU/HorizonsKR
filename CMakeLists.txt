@@ -506,6 +506,7 @@ set(NX_RUNTIME_SOURCES
     runtime/src/diag/frame_stats.cpp
     runtime/src/platform/write_watch.cpp
     runtime/src/nvn/vk/nvn_caps.cpp
+    runtime/src/nvn/vk/nvn_make.cpp
     runtime/src/nvn/vk/nvn_renderpass.cpp
     runtime/src/nvn/debug/nvn_gpu_busy.cpp
     runtime/src/nvn/debug/nvn_checkpoints.cpp

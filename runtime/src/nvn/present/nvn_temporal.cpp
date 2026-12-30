@@ -388,34 +388,10 @@ void gpu_wait_game() {
 
 PerThread<std::shared_ptr<const TemporalFrame>> t_frame;  // the submit being replayed (temporal_allow)
 
-void destroy_image(GpuImage& img) {
-    VkDevice d = vk_device();
-    if (img.view) p_vkDestroyImageView(d, img.view, nullptr);
-    if (img.image) p_vkDestroyImage(d, img.image, nullptr);
-    if (img.memory) p_vkFreeMemory(d, img.memory, nullptr);
-    img = GpuImage{};
-}
-
-bool make_image(GpuImage& img, VkFormat format, uint32_t w, uint32_t h) {
-    VkDevice d = vk_device();
-    VkImageCreateInfo ci{VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO};
-    ci.imageType = VK_IMAGE_TYPE_2D, ci.format = format, ci.extent = {w, h, 1};
-    ci.mipLevels = 1, ci.arrayLayers = 1, ci.samples = VK_SAMPLE_COUNT_1_BIT, ci.tiling = VK_IMAGE_TILING_OPTIMAL;
-    ci.usage = VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT |
-               VK_IMAGE_USAGE_TRANSFER_DST_BIT;
-    if (p_vkCreateImage(d, &ci, nullptr, &img.image) != VK_SUCCESS) return false;
-    VkMemoryRequirements req{};
-    p_vkGetImageMemoryRequirements(d, img.image, &req);
-    VkMemoryAllocateInfo ai{VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO};
-    ai.allocationSize = req.size, ai.memoryTypeIndex = memory_type(req.memoryTypeBits, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
-    if (p_vkAllocateMemory(d, &ai, nullptr, &img.memory) != VK_SUCCESS) return false;
-    p_vkBindImageMemory(d, img.image, img.memory, 0);
-    VkImageViewCreateInfo vi{VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO};
-    vi.image = img.image, vi.viewType = VK_IMAGE_VIEW_TYPE_2D, vi.format = format;
-    vi.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
-    if (p_vkCreateImageView(d, &vi, nullptr, &img.view) != VK_SUCCESS) return false;
-    img.format = format, img.width = w, img.height = h, img.rendered = true, img.storage = true;
-    return true;
+bool make_storage_image(GpuImage& img, VkFormat format, uint32_t w, uint32_t h) {
+    const VkImageUsageFlags usage = VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT |
+                                    VK_IMAGE_USAGE_TRANSFER_DST_BIT;
+    return img.rendered = img.storage = make_image(image_2d(format, w, h, usage), img);
 }
 
 #if defined(NX_FFX)
@@ -478,50 +454,19 @@ bool init() {
 }
 
 bool init_passes() {
-    VkDevice d = vk_device();
-    VkSamplerCreateInfo si{VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO};
-    si.magFilter = si.minFilter = VK_FILTER_NEAREST;
-    si.addressModeU = si.addressModeV = si.addressModeW = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
-    if (p_vkCreateSampler(d, &si, nullptr, &g.sampler) != VK_SUCCESS) return false;
+    if (!(g.sampler = make_clamp_sampler(VK_FILTER_NEAREST))) return false;
     VkDescriptorSetLayoutBinding b[4] = {};
     b[0] = {0, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_COMPUTE_BIT, &g.sampler};
     b[1] = {1, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 1, VK_SHADER_STAGE_COMPUTE_BIT, nullptr};
     b[2] = {2, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, VK_SHADER_STAGE_COMPUTE_BIT, nullptr};
     b[3] = {3, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 1, VK_SHADER_STAGE_COMPUTE_BIT, nullptr};
-    VkDescriptorSetLayoutCreateInfo dli{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO};
-    dli.bindingCount = 4, dli.pBindings = b;
-    if (p_vkCreateDescriptorSetLayout(d, &dli, nullptr, &g.set_layout) != VK_SUCCESS) return false;
-    VkPushConstantRange push{VK_SHADER_STAGE_COMPUTE_BIT, 0, 96};
-    VkPipelineLayoutCreateInfo pli{VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO};
-    pli.setLayoutCount = 1, pli.pSetLayouts = &g.set_layout;
-    pli.pushConstantRangeCount = 1, pli.pPushConstantRanges = &push;
-    if (p_vkCreatePipelineLayout(d, &pli, nullptr, &g.layout) != VK_SUCCESS) return false;
-    VkShaderModuleCreateInfo mi{VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO};
-    mi.codeSize = sizeof kTaaMotion, mi.pCode = kTaaMotion;
-    VkShaderModule sm = VK_NULL_HANDLE;
-    if (p_vkCreateShaderModule(d, &mi, nullptr, &sm) != VK_SUCCESS) return false;
-    VkComputePipelineCreateInfo ci{VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO};
-    ci.stage = {VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO};
-    ci.stage.stage = VK_SHADER_STAGE_COMPUTE_BIT, ci.stage.module = sm, ci.stage.pName = "main";
-    ci.layout = g.layout;
-    VkResult r = p_vkCreateComputePipelines(d, pipeline_cache(), 1, &ci, nullptr, &g.motion);
-    p_vkDestroyShaderModule(d, sm, nullptr);
-    if (r != VK_SUCCESS) return false;
+    if (!make_layouts(b, 96, g.set_layout, g.layout)) return false;
+    if (make_compute_pipeline(kTaaMotion, g.layout, g.motion) != VK_SUCCESS) return false;
     {  // RCAS after DLSS: two storage images, the sharpness pushed
         VkDescriptorSetLayoutBinding rb[2] = {};
         rb[0] = {0, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 1, VK_SHADER_STAGE_COMPUTE_BIT, nullptr};
         rb[1] = {1, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 1, VK_SHADER_STAGE_COMPUTE_BIT, nullptr};
-        dli.bindingCount = 2, dli.pBindings = rb;
-        VkPushConstantRange rp{VK_SHADER_STAGE_COMPUTE_BIT, 0, 4};
-        pli.pSetLayouts = &g.rcas_set, pli.pPushConstantRanges = &rp;
-        mi.codeSize = sizeof kTaaRcas, mi.pCode = kTaaRcas;
-        if (p_vkCreateDescriptorSetLayout(d, &dli, nullptr, &g.rcas_set) == VK_SUCCESS &&
-            p_vkCreatePipelineLayout(d, &pli, nullptr, &g.rcas_layout) == VK_SUCCESS &&
-            p_vkCreateShaderModule(d, &mi, nullptr, &sm) == VK_SUCCESS) {
-            ci.stage.module = sm, ci.layout = g.rcas_layout;
-            if (p_vkCreateComputePipelines(d, pipeline_cache(), 1, &ci, nullptr, &g.rcas) != VK_SUCCESS) g.rcas = VK_NULL_HANDLE;
-            p_vkDestroyShaderModule(d, sm, nullptr);
-        }
+        if (make_layouts(rb, 4, g.rcas_set, g.rcas_layout)) make_compute_pipeline(kTaaRcas, g.rcas_layout, g.rcas);
         if (!g.rcas) log("nvn/temporal: no RCAS pass: DLAA unsharpened");
     }
     return true;
@@ -595,8 +540,8 @@ void destroy_context() {
 // The backend's context and the images for a w x h scene of `format`.
 bool make_context(VkCommandBuffer cb, uint32_t w, uint32_t h, uint32_t dw, uint32_t dh, VkFormat format) {
     destroy_context();
-    if (!make_image(g.mv, VK_FORMAT_R16G16_SFLOAT, w, h) || !make_image(g.out, VK_FORMAT_R16G16B16A16_SFLOAT, dw, dh) ||
-        !make_image(g.reactive, VK_FORMAT_R8_UNORM, w, h)) {
+    if (!make_storage_image(g.mv, VK_FORMAT_R16G16_SFLOAT, w, h) || !make_storage_image(g.out, VK_FORMAT_R16G16B16A16_SFLOAT, dw, dh) ||
+        !make_storage_image(g.reactive, VK_FORMAT_R8_UNORM, w, h)) {
         log("nvn/temporal: images for %ux%u could not be made", w, h);
         return false;
     }
@@ -606,7 +551,7 @@ bool make_context(VkCommandBuffer cb, uint32_t w, uint32_t h, uint32_t dw, uint3
     if (backend() == Backend::Fsr) ok = ffx_create(w, h, dw, dh);
 #endif
     if (backend() == Backend::Dlss) ok = dlss_create(cb, w, h, dw, dh);
-    if (ok && g.rcas && !make_image(g.sharp, VK_FORMAT_R16G16B16A16_SFLOAT, dw, dh)) destroy_image(g.sharp);
+    if (ok && g.rcas && !make_storage_image(g.sharp, VK_FORMAT_R16G16B16A16_SFLOAT, dw, dh)) destroy_image(g.sharp);
     if (!ok) {
         destroy_image(g.mv), destroy_image(g.out);
         return false;
@@ -684,23 +629,12 @@ struct ObjectMotion {
     std::vector<Retired> retired;
 } om;
 
-bool make_buffer(VkBuffer& b, VkDeviceMemory& m, uint64_t& addr, uint64_t bytes, VkBufferUsageFlags usage) {
-    VkDevice d = vk_device();
-    VkBufferCreateInfo bi{VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO};
-    bi.size = bytes, bi.usage = usage | VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT;
-    if (p_vkCreateBuffer(d, &bi, nullptr, &b) != VK_SUCCESS) return false;
-    VkMemoryRequirements req{};
-    p_vkGetBufferMemoryRequirements(d, b, &req);
-    VkMemoryAllocateFlagsInfo fl{VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_FLAGS_INFO};
-    fl.flags = VK_MEMORY_ALLOCATE_DEVICE_ADDRESS_BIT;
-    VkMemoryAllocateInfo ai{VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO};
-    ai.pNext = &fl, ai.allocationSize = req.size;
-    ai.memoryTypeIndex = memory_type(req.memoryTypeBits, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
-    if (p_vkAllocateMemory(d, &ai, nullptr, &m) != VK_SUCCESS) return false;
-    p_vkBindBufferMemory(d, b, m, 0);
+bool make_address_buffer(VkBuffer& b, VkDeviceMemory& m, uint64_t& addr, uint64_t bytes, VkBufferUsageFlags usage) {
+    usage |= VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT;
+    if (!make_buffer(bytes, usage, b, m, nullptr, device_memory)) return false;
     VkBufferDeviceAddressInfo ad{VK_STRUCTURE_TYPE_BUFFER_DEVICE_ADDRESS_INFO};
     ad.buffer = b;
-    addr = p_vkGetBufferDeviceAddress(d, &ad);
+    addr = p_vkGetBufferDeviceAddress(vk_device(), &ad);
     return addr != 0;
 }
 
@@ -708,7 +642,7 @@ bool make_buffer(VkBuffer& b, VkDeviceMemory& m, uint64_t& addr, uint64_t bytes,
 bool motion_buffers(uint32_t w, uint32_t h) {
     if (om.failed) return false;
     if (!om.history &&
-        !make_buffer(om.history, om.history_mem, om.history_addr, uint64_t(2 * ObjectMotion::kPerFrame + 1) * 16,
+        !make_address_buffer(om.history, om.history_mem, om.history_addr, uint64_t(2 * ObjectMotion::kPerFrame + 1) * 16,
                      VK_BUFFER_USAGE_STORAGE_BUFFER_BIT)) {
         log("nvn/temporal: object motion history could not be made: camera motion only");
         return !(om.failed = true);
@@ -720,7 +654,7 @@ bool motion_buffers(uint32_t w, uint32_t h) {
             om.retired.push_back({om.pixels, om.pixels_mem, g_replay_presents});
             om.pixels = VK_NULL_HANDLE, om.pixels_mem = VK_NULL_HANDLE, om.pixels_bytes = 0;
         }
-        if (!make_buffer(om.pixels, om.pixels_mem, om.pixels_addr, need, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_SRC_BIT)) {
+        if (!make_address_buffer(om.pixels, om.pixels_mem, om.pixels_addr, need, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_SRC_BIT)) {
             log("nvn/temporal: object motion pixels could not be made: camera motion only");
             return !(om.failed = true);
         }
@@ -744,19 +678,9 @@ void mv_readback(VkCommandBuffer cb, const TemporalFrame& fr) {
     static uint64_t next = 0;
     VkDevice d = vk_device();
     if (!buf) {
-        VkBufferCreateInfo bi{VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO};
-        bi.size = 25 * 4, bi.usage = VK_BUFFER_USAGE_TRANSFER_DST_BIT;
-        if (p_vkCreateBuffer(d, &bi, nullptr, &buf) != VK_SUCCESS) return;
-        VkMemoryRequirements req{};
-        p_vkGetBufferMemoryRequirements(d, buf, &req);
-        VkMemoryAllocateInfo ai{VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO};
-        ai.allocationSize = req.size;
-        ai.memoryTypeIndex = memory_type(req.memoryTypeBits, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
-        if (p_vkAllocateMemory(d, &ai, nullptr, &mem) != VK_SUCCESS) return;
-        p_vkBindBufferMemory(d, buf, mem, 0);
-        void* m = nullptr;
-        p_vkMapMemory(d, mem, 0, VK_WHOLE_SIZE, 0, &m);
-        mapped = static_cast<const uint16_t*>(m);
+        uint8_t* p = nullptr;
+        if (!make_buffer(25 * 4, VK_BUFFER_USAGE_TRANSFER_DST_BIT, buf, mem, &p)) return;
+        mapped = reinterpret_cast<const uint16_t*>(p);
     }
     if (!mapped || !g.mv.image) return;
     if (const uint64_t now = plat::monotonic_ns(); now >= next) {
@@ -802,19 +726,9 @@ void mv_probe(VkCommandBuffer cb) {
     static uint64_t next = 0;
     VkDevice d = vk_device();
     if (!buf) {
-        VkBufferCreateInfo bi{VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO};
-        bi.size = 25 * 8, bi.usage = VK_BUFFER_USAGE_TRANSFER_DST_BIT;
-        if (p_vkCreateBuffer(d, &bi, nullptr, &buf) != VK_SUCCESS) return;
-        VkMemoryRequirements req{};
-        p_vkGetBufferMemoryRequirements(d, buf, &req);
-        VkMemoryAllocateInfo ai{VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO};
-        ai.allocationSize = req.size;
-        ai.memoryTypeIndex = memory_type(req.memoryTypeBits, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
-        if (p_vkAllocateMemory(d, &ai, nullptr, &mem) != VK_SUCCESS) return;
-        p_vkBindBufferMemory(d, buf, mem, 0);
-        void* p = nullptr;
-        p_vkMapMemory(d, mem, 0, VK_WHOLE_SIZE, 0, &p);
-        mapped = static_cast<const uint32_t*>(p);
+        uint8_t* p = nullptr;
+        if (!make_buffer(25 * 8, VK_BUFFER_USAGE_TRANSFER_DST_BIT, buf, mem, &p)) return;
+        mapped = reinterpret_cast<const uint32_t*>(p);
     }
     const uint32_t w = g_scene_w.load(), h = g_scene_h.load();
     if (!mapped || !w || !h) return;
@@ -996,40 +910,20 @@ bool temporal_depth_draw(const GpuImage* depth, bool write, bool colour) {
 
 // No pass open: `depth` copied, temporal AA's depth for this frame (temporal_before_tonemap).
 void temporal_keep_depth(VkCommandBuffer cb, GpuImage& depth) {
-    VkDevice d = vk_device();
     if (g.kept.image && (g.kept.width != depth.width || g.kept.height != depth.height || g.kept.format != depth.format)) {
         gpu_wait_game();
         destroy_image(g.kept);
     }
     if (!g.kept.image) {
-        VkImageCreateInfo ci{VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO};
-        ci.imageType = VK_IMAGE_TYPE_2D, ci.format = depth.format, ci.extent = {depth.width, depth.height, 1};
-        ci.mipLevels = 1, ci.arrayLayers = 1, ci.samples = VK_SAMPLE_COUNT_1_BIT, ci.tiling = VK_IMAGE_TILING_OPTIMAL;
-        ci.usage = VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT;
-        VkMemoryRequirements req{};
-        VkMemoryAllocateInfo ai{VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO};
-        VkImageViewCreateInfo vi{VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO};
-        bool ok = p_vkCreateImage(d, &ci, nullptr, &g.kept.image) == VK_SUCCESS;
-        if (ok) {
-            p_vkGetImageMemoryRequirements(d, g.kept.image, &req);
-            ai.allocationSize = req.size;
-            ai.memoryTypeIndex = memory_type(req.memoryTypeBits, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
-            ok = p_vkAllocateMemory(d, &ai, nullptr, &g.kept.memory) == VK_SUCCESS;
-        }
-        if (ok) {
-            p_vkBindImageMemory(d, g.kept.image, g.kept.memory, 0);
-            vi.image = g.kept.image, vi.viewType = VK_IMAGE_VIEW_TYPE_2D, vi.format = depth.format;
-            vi.subresourceRange = {VK_IMAGE_ASPECT_DEPTH_BIT, 0, 1, 0, 1};
-            ok = p_vkCreateImageView(d, &vi, nullptr, &g.kept.view) == VK_SUCCESS;
-        }
+        const bool ok = make_image(image_2d(depth.format, depth.width, depth.height, VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT),
+                                   g.kept, VK_IMAGE_ASPECT_DEPTH_BIT);
         if (!ok) {
             static bool logged = false;
             if (!logged) logged = true, log("nvn/temporal: no image to keep the scene's depth in: faded walls stay in it");
-            destroy_image(g.kept);
             g.kept_frame = g_replay_presents;  // not again this frame
             return;
         }
-        g.kept.format = depth.format, g.kept.aspect = depth.aspect, g.kept.width = depth.width, g.kept.height = depth.height;
+        g.kept.aspect = depth.aspect;
         g.kept.rendered = true;
         log("nvn/temporal: the scene's depth kept before a faded object's (%ux%u)", depth.width, depth.height);
     }
@@ -1318,7 +1212,7 @@ void temporal_before_tonemap(VkCommandBuffer cb, GpuImage& scene, const GpuImage
         const bool objects = om.pixels != VK_NULL_HANDLE;
         if (!objects && !om.placeholder) {  // binding 2 must hold a buffer: a small one when there is no object motion
             uint64_t addr = 0;
-            make_buffer(om.placeholder, om.placeholder_mem, addr, 256, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT);
+            make_address_buffer(om.placeholder, om.placeholder_mem, addr, 256, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT);
         }
         VkDescriptorBufferInfo pb{objects ? om.pixels : om.placeholder, 0, VK_WHOLE_SIZE};
         VkDescriptorImageInfo ro{VK_NULL_HANDLE, g.reactive.view, VK_IMAGE_LAYOUT_GENERAL};
@@ -1772,7 +1666,7 @@ void temporal_after_tonemap(VkCommandBuffer cb, GpuImage& screen) {
             gpu_wait_game();
             destroy_image(fg.capture);
         }
-        if (!make_image(fg.capture, screen.format, screen.width, screen.height)) {
+        if (!make_storage_image(fg.capture, screen.format, screen.width, screen.height)) {
             destroy_image(fg.capture);
             return;
         }
@@ -1833,32 +1727,13 @@ bool split_init() {
     if (fg.split) return true;
     if (fg.split_failed) return false;
     fg.split_failed = true;
-    VkDevice d = vk_device();
-    VkSamplerCreateInfo si{VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO};
-    si.magFilter = si.minFilter = VK_FILTER_NEAREST;
-    si.addressModeU = si.addressModeV = si.addressModeW = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
-    if (p_vkCreateSampler(d, &si, nullptr, &fg.split_sampler) != VK_SUCCESS) return false;
+    if (!(fg.split_sampler = make_clamp_sampler(VK_FILTER_NEAREST))) return false;
     VkDescriptorSetLayoutBinding b[3] = {};
     b[0] = {0, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_COMPUTE_BIT, &fg.split_sampler};
     b[1] = {1, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_COMPUTE_BIT, &fg.split_sampler};
     b[2] = {2, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 1, VK_SHADER_STAGE_COMPUTE_BIT, nullptr};
-    VkDescriptorSetLayoutCreateInfo dli{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO};
-    dli.bindingCount = 3, dli.pBindings = b;
-    if (p_vkCreateDescriptorSetLayout(d, &dli, nullptr, &fg.split_set) != VK_SUCCESS) return false;
-    VkPipelineLayoutCreateInfo pli{VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO};
-    pli.setLayoutCount = 1, pli.pSetLayouts = &fg.split_set;
-    if (p_vkCreatePipelineLayout(d, &pli, nullptr, &fg.split_layout) != VK_SUCCESS) return false;
-    VkShaderModuleCreateInfo mi{VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO};
-    mi.codeSize = sizeof kFgUiSplit, mi.pCode = kFgUiSplit;
-    VkShaderModule sm = VK_NULL_HANDLE;
-    if (p_vkCreateShaderModule(d, &mi, nullptr, &sm) != VK_SUCCESS) return false;
-    VkComputePipelineCreateInfo ci{VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO};
-    ci.stage = {VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO};
-    ci.stage.stage = VK_SHADER_STAGE_COMPUTE_BIT, ci.stage.module = sm, ci.stage.pName = "main";
-    ci.layout = fg.split_layout;
-    VkResult r = p_vkCreateComputePipelines(d, pipeline_cache(), 1, &ci, nullptr, &fg.split);
-    p_vkDestroyShaderModule(d, sm, nullptr);
-    if (r != VK_SUCCESS) return false;
+    if (!make_layouts(b, 0, fg.split_set, fg.split_layout)) return false;
+    if (make_compute_pipeline(kFgUiSplit, fg.split_layout, fg.split) != VK_SUCCESS) return false;
     fg.split_failed = false;
     return true;
 }
@@ -1888,7 +1763,7 @@ void ffx_fg_ui_split(VkCommandBuffer cb, VkImage backbuffer, uint32_t slot) {
             gpu_wait_game();
             destroy_image(fg.ui);
         }
-        if (!make_image(fg.ui, VK_FORMAT_R16G16B16A16_SFLOAT, e.width, e.height)) {
+        if (!make_storage_image(fg.ui, VK_FORMAT_R16G16B16A16_SFLOAT, e.width, e.height)) {
             destroy_image(fg.ui);
             return;
         }

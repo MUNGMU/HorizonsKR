@@ -8,6 +8,7 @@
 
 #include <memory>
 #include <mutex>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -86,6 +87,23 @@ VkPhysicalDevice vk_physical();
 // nvn_gpu_pick.cpp: logs every device and returns the one NX_GPU asks for (default: the first discrete GPU).
 VkPhysicalDevice pick_physical_device(const std::vector<VkPhysicalDevice>& devices);
 uint32_t memory_type(uint32_t bits, VkMemoryPropertyFlags want);
+uint32_t host_memory(uint32_t bits);    // a type the CPU writes and reads, coherent
+uint32_t device_memory(uint32_t bits);  // the GPU's own
+
+// nvn_make.cpp. A call that fails frees its memory, buffer or image and leaves its handles null.
+// A buffer with memory of its own, of the type pick_memory chooses, mapped when `mapped` is given.
+bool make_buffer(uint64_t size, VkBufferUsageFlags usage, VkBuffer& buffer, VkDeviceMemory& memory,
+                 uint8_t** mapped = nullptr, uint32_t (*pick_memory)(uint32_t bits) = host_memory);
+VkImageCreateInfo image_2d(VkFormat format, uint32_t width, uint32_t height, VkImageUsageFlags usage);  // one level, one layer
+bool make_image(const VkImageCreateInfo& ci, VkImage& image, VkDeviceMemory& memory);
+bool make_image(const VkImageCreateInfo& ci, GpuImage& img, VkImageAspectFlags aspect = VK_IMAGE_ASPECT_COLOR_BIT,
+                VkImageViewType view_type = VK_IMAGE_VIEW_TYPE_2D);  // and its view, its format and its size
+void destroy_image(GpuImage& img);
+VkSampler make_clamp_sampler(VkFilter filter);
+VkShaderModule make_shader_module(std::span<const uint32_t> code);
+bool make_layouts(std::span<const VkDescriptorSetLayoutBinding> bindings, uint32_t push_bytes, VkDescriptorSetLayout& set,
+                  VkPipelineLayout& layout, VkShaderStageFlags push_stage = VK_SHADER_STAGE_COMPUTE_BIT);
+VkResult make_compute_pipeline(std::span<const uint32_t> code, VkPipelineLayout layout, VkPipeline& pipeline);
 
 // The image behind an NVN texture (guest NVNtexture*), made on first use.
 GpuImage* image_of(uint64_t texture, Texture* t = nullptr);  // t: get<Texture>(texture), when at hand
